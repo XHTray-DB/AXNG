@@ -60,10 +60,6 @@ android {
 
     flavorDimensions.add("distribution")
     productFlavors {
-        create("fdroid") {
-            dimension = "distribution"
-            applicationIdSuffix = ".fdroid"
-        }
         create("playstore") {
             dimension = "distribution"
         }
