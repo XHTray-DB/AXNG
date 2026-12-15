@@ -72,6 +72,7 @@ open class FmtBase {
         config.xhttpExtra = queryParam["extra"]
         config.finalMask = queryParam["fm"]
         config.dialMode = queryParam["dialMode"]
+        config.tcpUserTimeout = com.v2ray.ang.core.TcpUserTimeoutRule.parse(queryParam["tut"])
         config.coreExtra = queryParam["ce"]
 
         config.security = queryParam["security"]
@@ -120,6 +121,7 @@ open class FmtBase {
         config.flow?.nullIfBlank()?.let { dicQuery["flow"] = it }
         config.finalMask?.nullIfBlank()?.let { dicQuery["fm"] = it }
         config.dialMode?.nullIfBlank()?.let { dicQuery["dialMode"] = it }
+        com.v2ray.ang.core.TcpUserTimeoutRule.valueOf(config)?.let { dicQuery["tut"] = it.toString() }
         config.coreExtra?.nullIfBlank()?.let { dicQuery["ce"] = it }
         config.kcpMtu?.let { dicQuery["mtu"] = it.toString() }
         config.kcpTti?.let { dicQuery["tti"] = it.toString() }

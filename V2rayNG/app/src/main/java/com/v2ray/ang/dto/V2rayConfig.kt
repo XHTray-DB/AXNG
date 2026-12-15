@@ -208,6 +208,7 @@ data class V2rayConfig(
                 var addressPortStrategy: String? = null,
                 var happyEyeballs: HappyEyeballsBean? = null,
                 var dialMode: String? = null,
+                var tcpUserTimeout: Int? = null,
                 var tcpKeepAliveCount: Int? = null,
                 var tcpHandshakeTimeout: Int? = null,
                 var fallback: Map<String, Any>? = null,

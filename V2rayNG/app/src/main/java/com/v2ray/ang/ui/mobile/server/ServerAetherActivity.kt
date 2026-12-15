@@ -103,9 +103,15 @@ class ServerAetherActivity : BaseServerActivity() {
                 stringResource(R.string.server_lab_aether_extra), extra, { extra = it }
             )
             FormTextField(
-                stringResource(R.string.server_lab_final_mask), uiState.finalMask, { uiState.finalMask = it }
+                stringResource(R.string.aether_lab_exit_final_mask), uiState.finalMask, { uiState.finalMask = it }
             )
-            DialModeField(uiState.dialMode) { uiState.dialMode = it }
+            DialModeField(uiState.dialMode, stringResource(R.string.aether_lab_exit_dial_mode)) { uiState.dialMode = it }
+            FormTextField(
+                stringResource(R.string.aether_lab_exit_tcp_user_timeout),
+                uiState.tcpUserTimeout,
+                { uiState.tcpUserTimeout = it },
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+            )
             FormTextField(
                 stringResource(R.string.server_lab_core_extra), uiState.coreExtra, { uiState.coreExtra = it }
             )

@@ -39,7 +39,10 @@ object CoreOutboundBuilder {
 
         outbound ?: return null
         // An Aether profile's outbound only reaches the local Aether proxy; its dialMode goes to the exit-node.
-        if (profileItem.configType != EConfigType.AETHER) applyDialMode(outbound, profileItem.dialMode)
+        if (profileItem.configType != EConfigType.AETHER) {
+            applyDialMode(outbound, profileItem.dialMode)
+            applyTcpUserTimeout(outbound, TcpUserTimeoutRule.valueOf(profileItem))
+        }
         val ret = updateOutboundWithGlobalSettings(outbound)
         if (!ret) return null
         return outbound
@@ -907,6 +910,15 @@ object CoreOutboundBuilder {
         so.dialMode = dialMode
     }
 
+    /** Writes [timeout] (ms) into streamSettings.sockopt.tcpUserTimeout only; callers pass it where it counts. */
+    internal fun applyTcpUserTimeout(outbound: OutboundBean, timeout: Int?) {
+        val value = timeout?.takeIf { it > 0 } ?: return
+        val ss = outbound.streamSettings
+            ?: OutboundBean.StreamSettingsBean(network = null).also { outbound.streamSettings = it }
+        val so = ss.sockopt ?: OutboundBean.StreamSettingsBean.SockoptBean().also { ss.sockopt = it }
+        so.tcpUserTimeout = value
+    }
+
     /**
      * The exit-node of an Aether profile: what Aether sends out leaves Xray through a freedom outbound that
      * carries the profile's finalMask and dialMode, which on the Aether outbound itself (loopback) do nothing.
@@ -920,6 +932,7 @@ object CoreOutboundBuilder {
             LogUtil.w("V2rayConfigManager", "Invalid finalMask JSON on the Aether exit-node, ignored")
         }
         applyDialMode(outbound, profileItem.dialMode)
+        applyTcpUserTimeout(outbound, TcpUserTimeoutRule.valueOf(profileItem))
         return outbound
     }
 

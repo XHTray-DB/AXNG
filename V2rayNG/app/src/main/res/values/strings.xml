@@ -602,6 +602,10 @@
     <string name="action_clear">Clear</string>
     <string name="connection_connected_tv">Connected</string>
     <string name="server_lab_dial_mode" translatable="false">dialMode</string>
+    <string name="server_lab_tcp_user_timeout" translatable="false">tcpUserTimeout</string>
+    <string name="aether_lab_exit_final_mask" translatable="false">exit-node finalMask raw JSON, format: { FinalMaskObject }</string>
+    <string name="aether_lab_exit_dial_mode" translatable="false">exit-node dialMode</string>
+    <string name="aether_lab_exit_tcp_user_timeout" translatable="false">exit-node tcpUserTimeout</string>
     <string name="server_lab_dial_mode_preset" translatable="false">dialMode presets</string>
     <string name="server_lab_core_extra">Core extra JSON: { "sockopt": {dialMode, tcpKeepAliveCount, tcpHandshakeTimeout, fallback, happyEyeballs}, "tlsHandshakeTimeout": N }</string>
     <string name="title_pref_core_global_extra">Core global extra JSON: { "dns": {...}, "freedomClose": {...} }</string>

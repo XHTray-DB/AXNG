@@ -89,6 +89,9 @@ data class ProfileItem(
 
     /** Xray sockopt.dialMode (oob/ttl/Decoy222 DPI tricks). For Aether it applies to the exit-node. */
     var dialMode: String? = null,
+
+    /** Xray sockopt.tcpUserTimeout in milliseconds (TCP only, see TcpUserTimeoutRule); null when unset. */
+    var tcpUserTimeout: Int? = null,
 ) {
 
     companion object {

@@ -19,6 +19,7 @@ object AetherFmt : FmtBase() {
         config.aetherConfig = json
         config.finalMask = queryParam["fm"]?.nullIfBlank()
         config.dialMode = queryParam["dialMode"]?.nullIfBlank()
+        config.tcpUserTimeout = com.v2ray.ang.core.TcpUserTimeoutRule.parse(queryParam["tut"])
         config.coreExtra = queryParam["ce"]?.nullIfBlank()
         config.remarks = Utils.decodeURIComponent(uri.fragment.orEmpty()).let { it.ifEmpty { "Aether" } }
         config.server = "127.0.0.1"
@@ -31,6 +32,7 @@ object AetherFmt : FmtBase() {
         dicQuery["c"] = config.aetherConfig?.nullIfBlank() ?: "{}"
         config.finalMask?.nullIfBlank()?.let { dicQuery["fm"] = it }
         config.dialMode?.nullIfBlank()?.let { dicQuery["dialMode"] = it }
+        com.v2ray.ang.core.TcpUserTimeoutRule.valueOf(config)?.let { dicQuery["tut"] = it.toString() }
         config.coreExtra?.nullIfBlank()?.let { dicQuery["ce"] = it }
         return toUri(config, "", dicQuery)
     }

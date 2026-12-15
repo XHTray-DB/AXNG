@@ -60,6 +60,7 @@ class ServerUiState(
     xdriveExtra: String = "",
     finalMask: String = "",
     dialMode: String = "",
+    tcpUserTimeout: String = "",
     coreExtra: String = "",
     aetherConfig: String = "",
     seed: String = "",
@@ -119,6 +120,11 @@ class ServerUiState(
     var xdriveExtra by mutableStateOf(xdriveExtra)
     var finalMask by mutableStateOf(finalMask)
     var dialMode by mutableStateOf(dialMode)
+    var tcpUserTimeout by mutableStateOf(tcpUserTimeout)
+
+    /** The tcpUserTimeout field shows only where the outbound connects over TCP. */
+    val tcpUserTimeoutApplies: Boolean
+        get() = com.v2ray.ang.core.TcpUserTimeoutRule.applies(configType, network)
     var coreExtra by mutableStateOf(coreExtra)
     var aetherConfig by mutableStateOf(aetherConfig)
     var seed by mutableStateOf(seed)
@@ -201,6 +207,7 @@ class ServerUiState(
             xdriveExtra = if (isXdrive) xdriveExtra.nullIfBlank() else null,
             finalMask = finalMask.nullIfBlank(),
             dialMode = dialMode.nullIfBlank(),
+            tcpUserTimeout = com.v2ray.ang.core.TcpUserTimeoutRule.parse(tcpUserTimeout),
             coreExtra = coreExtra.nullIfBlank(),
             aetherConfig = aetherConfig.nullIfBlank(),
             seed = seed.nullIfBlank(),
@@ -269,6 +276,7 @@ class ServerUiState(
                 xdriveExtra = initialConfig.xdriveExtra ?: "",
                 finalMask = initialConfig.finalMask ?: "",
                 dialMode = initialConfig.dialMode ?: "",
+                tcpUserTimeout = initialConfig.tcpUserTimeout?.takeIf { it > 0 }?.toString() ?: "",
                 coreExtra = initialConfig.coreExtra ?: "",
                 aetherConfig = initialConfig.aetherConfig ?: "",
                 seed = initialConfig.seed ?: "",

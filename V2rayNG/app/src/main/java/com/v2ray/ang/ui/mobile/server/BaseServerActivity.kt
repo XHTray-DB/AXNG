@@ -130,6 +130,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                 isError = state.isPortError
             )
             DialModeField(state.dialMode) { state.dialMode = it }
+            TcpUserTimeoutField(state)
         }
     }
 
@@ -482,6 +483,18 @@ abstract class BaseServerActivity : BaseComponentActivity() {
 }
 
 
+/** tcpUserTimeout (ms) goes to sockopt like dialMode, but Xray sets it on TCP sockets only. */
+@Composable
+internal fun TcpUserTimeoutField(state: ServerUiState) {
+    if (!state.tcpUserTimeoutApplies) return
+    FormTextField(
+        stringResource(R.string.server_lab_tcp_user_timeout),
+        state.tcpUserTimeout,
+        { state.tcpUserTimeout = it },
+        keyboardType = KeyboardType.Number
+    )
+}
+
 /** dialModes the core understands as they are; picking one fills the text field, which stays hand-editable. */
 private val DIAL_MODE_PRESETS = listOf(
     "oob.0",
@@ -492,9 +505,13 @@ private val DIAL_MODE_PRESETS = listOf(
 
 /** dialMode goes to streamSettings.sockopt.dialMode; Xray reads it exactly as written. */
 @Composable
-internal fun DialModeField(value: String, onValueChange: (String) -> Unit) {
+internal fun DialModeField(
+    value: String,
+    label: String = stringResource(R.string.server_lab_dial_mode),
+    onValueChange: (String) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FormTextField(stringResource(R.string.server_lab_dial_mode), value, onValueChange)
+        FormTextField(label, value, onValueChange)
         FormDropdownField(
             stringResource(R.string.server_lab_dial_mode_preset),
             "",
