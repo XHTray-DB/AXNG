@@ -209,6 +209,11 @@ fun MainScreen(
                                 end = innerPadding.calculateEndPadding(layoutDirection)
                             )
                     ) {
+                        MainStatusHeader(
+                            isRunning = isRunning,
+                            selectedGuid = selectedGuid,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
                         if (groups.size > 1) {
                             GroupTabBar(
                                 groups = groups,
