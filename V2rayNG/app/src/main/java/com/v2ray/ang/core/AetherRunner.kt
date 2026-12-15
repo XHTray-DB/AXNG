@@ -103,6 +103,10 @@ object AetherRunner {
         }.apply { isDaemon = true }.start()
     }
 
+    /** True while the core started by [start] is still alive. */
+    @Synchronized
+    fun isRunning(): Boolean = process?.isAlive == true
+
     @Synchronized
     fun stop() {
         try {
