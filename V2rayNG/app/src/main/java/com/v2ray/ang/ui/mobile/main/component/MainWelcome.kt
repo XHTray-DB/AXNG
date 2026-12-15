@@ -22,6 +22,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -108,18 +118,63 @@ fun MainWelcome(
                 fontSize = 14.sp
             )
             Spacer(Modifier.height(24.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(32.dp))
-                    .background(Brush.horizontalGradient(listOf(Color(0xFF1E4FC8), Color(0xFF2E8BFF))))
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(32.dp))
-                    .clickable(onClick = onStart)
-                    .padding(vertical = 18.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(text = "Get Started  »", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            }
+            SlideToStart(onStart = onStart)
+        }
+    }
+}
+
+/** Pill with a round handle the user drags to the right to continue. */
+@Composable
+private fun SlideToStart(onStart: () -> Unit) {
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(32.dp)
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(Color(0xFF12307A), Color(0xFF1E4FC8))))
+            .border(1.dp, Color.White.copy(alpha = 0.25f), shape)
+    ) {
+        val handle = 56.dp
+        val maxPx = with(density) { (maxWidth - handle - 12.dp).toPx() }
+        var offsetPx by remember { mutableFloatStateOf(0f) }
+        val progress = if (maxPx > 0f) (offsetPx / maxPx).coerceIn(0f, 1f) else 0f
+        Text(
+            text = "Slide to start  »»",
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .alpha(1f - progress)
+        )
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(offsetPx.roundToInt(), 0) }
+                .padding(6.dp)
+                .size(handle)
+                .clip(CircleShape)
+                .background(Color.White)
+                .pointerInput(maxPx) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (offsetPx >= maxPx * 0.75f) onStart() else offsetPx = 0f
+                        },
+                        onDragCancel = { offsetPx = 0f }
+                    ) { change, dragAmount ->
+                        change.consume()
+                        offsetPx = (offsetPx + dragAmount).coerceIn(0f, maxPx)
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_power_24dp),
+                contentDescription = "Slide to start",
+                tint = Color(0xFF1E4FC8),
+                modifier = Modifier.size(28.dp)
+            )
         }
     }
 }

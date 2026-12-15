@@ -49,7 +49,7 @@ fun MainConnectOrb(
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (isRunning) colors.secondary else colors.primary
-    val buttonColor = if (isRunning) colorFabActive else colors.outline
+    val buttonColor = if (isRunning) colorFabActive else Color(0xFF3A4260)
     val twoPi = (2 * PI).toFloat()
 
     val transition = rememberInfiniteTransition(label = "orb")

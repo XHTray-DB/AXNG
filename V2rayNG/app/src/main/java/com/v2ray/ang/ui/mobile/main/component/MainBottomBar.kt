@@ -59,7 +59,7 @@ fun MainNavBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         NavItem(R.drawable.ic_home_24dp, "Home", selectedTab == MAIN_TAB_HOME) { onSelectTab(MAIN_TAB_HOME) }
-        NavItem(R.drawable.ic_list_24dp, "Servers", selectedTab == MAIN_TAB_SERVERS) { onSelectTab(MAIN_TAB_SERVERS) }
+        NavItem(R.drawable.ic_globe_24dp, "Servers", selectedTab == MAIN_TAB_SERVERS) { onSelectTab(MAIN_TAB_SERVERS) }
         NavItem(MainDestination.Routing.iconRes, "Routing", false) { onNavigate(MainDestination.Routing) }
         NavItem(MainDestination.Settings.iconRes, "Settings", false) { onNavigate(MainDestination.Settings) }
     }

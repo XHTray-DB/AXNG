@@ -278,6 +278,7 @@ fun MainScreen(
                         onToggle = { onAction(MainAction.ToggleService) },
                         onTest = { onAction(MainAction.TestCurrentServer) },
                         onOpenServers = { tab = MAIN_TAB_SERVERS },
+                        onProClick = { onNavigate(MainDestination.About) },
                         modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
                     )
                 }

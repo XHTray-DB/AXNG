@@ -21,10 +21,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -33,7 +37,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SpeedtestManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Home tab: status card, live speed, the big connect orb and a card for the selected server.
@@ -50,6 +57,7 @@ fun MainHome(
     onToggle: () -> Unit,
     onTest: () -> Unit,
     onOpenServers: () -> Unit,
+    onProClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
@@ -63,6 +71,23 @@ fun MainHome(
     } else {
         Regex("(\\d+)\\s*ms", RegexOption.IGNORE_CASE).find(displayText)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
     }
+    // Exit IP and country (looked up through the proxy once it is up).
+    var exitInfo by remember { mutableStateOf<SpeedtestManager.RemoteEndpointInfo?>(null) }
+    LaunchedEffect(isRunning, selectedGuid) {
+        exitInfo = null
+        if (isRunning) {
+            repeat(4) {
+                if (exitInfo == null) {
+                    delay(3000)
+                    exitInfo = withContext(Dispatchers.IO) {
+                        runCatching { SpeedtestManager.getRemoteIPInfo() }.getOrNull()
+                    }
+                }
+            }
+        }
+    }
+    val flag = countryFlag(exitInfo?.country)
+    val ipText = if (isRunning) exitInfo?.ipAddress ?: host else host
     // Measure the connection once after it comes up, so status and latency fill in on their own.
     LaunchedEffect(isRunning) {
         if (isRunning) {
@@ -79,7 +104,14 @@ fun MainHome(
             .fillMaxSize()
             .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = bottomInset + 8.dp)
     ) {
-        MainStatusHeader(isRunning = isRunning)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            MainStatusHeader(isRunning = isRunning, modifier = Modifier.weight(1f))
+            ProBadge(onClick = onProClick)
+        }
         Spacer(Modifier.height(10.dp))
         MainSpeedCards(
             upBytesPerSec = if (isRunning) upBytesPerSec else 0L,
@@ -136,12 +168,16 @@ fun MainHome(
                         .border(1.dp, colors.primary.copy(alpha = 0.6f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_list_24dp),
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    if (flag.isNotEmpty()) {
+                        Text(text = flag, style = MaterialTheme.typography.titleLarge)
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_globe_24dp),
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -169,15 +205,57 @@ fun MainHome(
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Server", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    Text("IP Address", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     Text(
-                        text = host.ifEmpty { "—" },
+                        text = ipText.ifEmpty { "—" },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+        }
+    }
+}
+
+/** Regional-indicator flag emoji for a two-letter country code, or an empty string. */
+private fun countryFlag(code: String?): String {
+    val c = code?.trim()?.uppercase().orEmpty()
+    if (c.length != 2 || !c.all { it in 'A'..'Z' }) return ""
+    val sb = StringBuilder()
+    c.forEach { sb.appendCodePoint(0x1F1E6 + (it - 'A')) }
+    return sb.toString()
+}
+
+/** Small "Pro" pill with a crown, like the reference design. */
+@Composable
+private fun ProBadge(onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(colors.primaryContainer)
+            .border(1.dp, colors.primary.copy(alpha = 0.7f), shape)
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("Pro", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(colors.primary),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_crown_24dp),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
