@@ -59,6 +59,7 @@ class ServerUiState(
     xdriveSecrets: String = "",
     xdriveExtra: String = "",
     finalMask: String = "",
+    dialMode: String = "",
     coreExtra: String = "",
     aetherConfig: String = "",
     seed: String = "",
@@ -117,6 +118,7 @@ class ServerUiState(
     var xdriveSecrets by mutableStateOf(xdriveSecrets)
     var xdriveExtra by mutableStateOf(xdriveExtra)
     var finalMask by mutableStateOf(finalMask)
+    var dialMode by mutableStateOf(dialMode)
     var coreExtra by mutableStateOf(coreExtra)
     var aetherConfig by mutableStateOf(aetherConfig)
     var seed by mutableStateOf(seed)
@@ -198,6 +200,7 @@ class ServerUiState(
             xdriveSecrets = if (isXdrive) xdriveSecrets.nullIfBlank() else null,
             xdriveExtra = if (isXdrive) xdriveExtra.nullIfBlank() else null,
             finalMask = finalMask.nullIfBlank(),
+            dialMode = dialMode.nullIfBlank(),
             coreExtra = coreExtra.nullIfBlank(),
             aetherConfig = aetherConfig.nullIfBlank(),
             seed = seed.nullIfBlank(),
@@ -265,6 +268,7 @@ class ServerUiState(
                 xdriveSecrets = initialConfig.xdriveSecrets ?: "",
                 xdriveExtra = initialConfig.xdriveExtra ?: "",
                 finalMask = initialConfig.finalMask ?: "",
+                dialMode = initialConfig.dialMode ?: "",
                 coreExtra = initialConfig.coreExtra ?: "",
                 aetherConfig = initialConfig.aetherConfig ?: "",
                 seed = initialConfig.seed ?: "",

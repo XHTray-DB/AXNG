@@ -126,6 +126,8 @@ object AppConfig {
     const val TAG_DOMESTIC_DNS = "domestic-dns"
     const val TAG_BALANCER = "balancer-main"
     const val TAG_BALANCER_PRE = "balancer"
+    const val TAG_SECONDARY_SOCKS = "secondary-socks"
+    const val TAG_EXIT_NODE = "exit-node"
 
     /** Network-related constants. */
     const val UPLINK = "uplink"

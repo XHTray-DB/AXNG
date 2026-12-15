@@ -38,6 +38,8 @@ object CoreOutboundBuilder {
         }
 
         outbound ?: return null
+        // An Aether profile's outbound only reaches the local Aether proxy; its dialMode goes to the exit-node.
+        if (profileItem.configType != EConfigType.AETHER) applyDialMode(outbound, profileItem.dialMode)
         val ret = updateOutboundWithGlobalSettings(outbound)
         if (!ret) return null
         return outbound
@@ -892,6 +894,33 @@ object CoreOutboundBuilder {
             return domain
         }
         return resolvedIps.first()
+    }
+
+    /** Writes [mode] into streamSettings.sockopt.dialMode only, keeping the other sockopt fields. */
+    internal fun applyDialMode(outbound: OutboundBean, mode: String?) {
+        val dialMode = mode.nullIfBlank() ?: return
+        // Outbounds without transport (socks, http, wireguard) still dial through the system dialer, which
+        // reads sockopt: add stream settings that carry sockopt alone.
+        val ss = outbound.streamSettings
+            ?: OutboundBean.StreamSettingsBean(network = null).also { outbound.streamSettings = it }
+        val so = ss.sockopt ?: OutboundBean.StreamSettingsBean.SockoptBean().also { ss.sockopt = it }
+        so.dialMode = dialMode
+    }
+
+    /**
+     * The exit-node of an Aether profile: what Aether sends out leaves Xray through a freedom outbound that
+     * carries the profile's finalMask and dialMode, which on the Aether outbound itself (loopback) do nothing.
+     */
+    fun toOutboundAetherExit(profileItem: ProfileItem): OutboundBean {
+        val outbound = OutboundBean(tag = AppConfig.TAG_EXIT_NODE, protocol = "freedom", mux = null)
+        val mask = JsonUtil.parseString(profileItem.finalMask.nullIfBlank())
+        if (mask != null) {
+            outbound.streamSettings = OutboundBean.StreamSettingsBean(network = null).also { it.finalmask = mask }
+        } else if (!profileItem.finalMask.isNullOrBlank()) {
+            LogUtil.w("V2rayConfigManager", "Invalid finalMask JSON on the Aether exit-node, ignored")
+        }
+        applyDialMode(outbound, profileItem.dialMode)
+        return outbound
     }
 
     fun updateOutboundFinalMask(streamSettings: OutboundBean.StreamSettingsBean, profileItem: ProfileItem) {

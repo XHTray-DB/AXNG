@@ -601,6 +601,8 @@
     <string name="action_more">More</string>
     <string name="action_clear">Clear</string>
     <string name="connection_connected_tv">Connected</string>
+    <string name="server_lab_dial_mode" translatable="false">dialMode</string>
+    <string name="server_lab_dial_mode_preset" translatable="false">dialMode presets</string>
     <string name="server_lab_core_extra">Core extra JSON: { "sockopt": {dialMode, tcpKeepAliveCount, tcpHandshakeTimeout, fallback, happyEyeballs}, "tlsHandshakeTimeout": N }</string>
     <string name="title_pref_core_global_extra">Core global extra JSON: { "dns": {...}, "freedomClose": {...} }</string>
     <string name="menu_item_import_config_manually_aether">Add Aether config manually</string>

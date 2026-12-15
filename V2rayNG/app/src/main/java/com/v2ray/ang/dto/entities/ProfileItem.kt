@@ -86,6 +86,9 @@ data class ProfileItem(
     var proxyChainProfileList: List<String>? = null,
 
     var browserDialerMode: String? = null,
+
+    /** Xray sockopt.dialMode (oob/ttl/Decoy222 DPI tricks). For Aether it applies to the exit-node. */
+    var dialMode: String? = null,
 ) {
 
     companion object {

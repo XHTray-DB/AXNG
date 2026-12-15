@@ -105,6 +105,7 @@ class ServerAetherActivity : BaseServerActivity() {
             FormTextField(
                 stringResource(R.string.server_lab_final_mask), uiState.finalMask, { uiState.finalMask = it }
             )
+            DialModeField(uiState.dialMode) { uiState.dialMode = it }
             FormTextField(
                 stringResource(R.string.server_lab_core_extra), uiState.coreExtra, { uiState.coreExtra = it }
             )

@@ -233,8 +233,37 @@ object CoreConfigManager {
         applyObservability(v2rayConfig, balancerStrategies)
         applySpeedDisabled(v2rayConfig)
         resolveOutboundDomainsToHosts(v2rayConfig)
+        routeAetherThroughXray(primaryResolvedOutbound.entry.profile, v2rayConfig)
 
         return v2rayConfig
+    }
+
+    /**
+     * An Aether profile with a finalMask or dialMode: adds the local SOCKS inbound Aether dials out through
+     * ([AetherRunner.EXIT_PORT], told to it as --upstream), the freedom exit-node with that finalMask and
+     * dialMode, and a first rule sending that inbound to it.
+     */
+    private fun routeAetherThroughXray(profile: com.v2ray.ang.dto.entities.ProfileItem, v2rayConfig: V2rayConfig) {
+        if (profile.configType != EConfigType.AETHER || !AetherRunner.usesExitNode(profile)) return
+        val port = AetherRunner.EXIT_PORT
+        if (v2rayConfig.inbounds.any { it.port == port } || v2rayConfig.outbounds.any { it.tag == AppConfig.TAG_EXIT_NODE }) return
+        v2rayConfig.inbounds.add(
+            V2rayConfig.InboundBean(
+                tag = AppConfig.TAG_SECONDARY_SOCKS,
+                port = port,
+                protocol = "mixed",
+                listen = AppConfig.LOOPBACK,
+                settings = V2rayConfig.InboundBean.InSettingsBean(udp = true),
+            )
+        )
+        v2rayConfig.outbounds.add(CoreOutboundBuilder.toOutboundAetherExit(profile))
+        v2rayConfig.routing.rules.add(
+            0,
+            V2rayConfig.RoutingBean.RulesBean(
+                inboundTag = listOf(AppConfig.TAG_SECONDARY_SOCKS),
+                outboundTag = AppConfig.TAG_EXIT_NODE,
+            )
+        )
     }
 
     /**

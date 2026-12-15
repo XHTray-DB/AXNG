@@ -13,6 +13,9 @@ object AetherRunner {
     const val SOCKS_PORT = AppConfig.AETHER_PORT
     const val TOR_PORT = SOCKS_PORT + 1
     const val PSIPHON_PORT = SOCKS_PORT + 2
+
+    /** Local SOCKS port of Xray that Aether dials out through (the exit-node), see [usesExitNode]. */
+    const val EXIT_PORT = SOCKS_PORT + 3
     const val LIB_NAME = "libaether.so"
     private const val TAG = "Aether"
 
@@ -34,8 +37,14 @@ object AetherRunner {
         }
     }
 
-    /** Command-line flags (without the binary) for the given form values. */
-    fun flags(cfg: JsonObject?, configPath: String? = null): List<String> {
+    /** True when the profile's finalMask or dialMode must apply: Aether then dials out through Xray's exit-node. */
+    fun usesExitNode(profile: ProfileItem): Boolean {
+        if (profile.finalMask.isNullOrBlank() && profile.dialMode.isNullOrBlank()) return false
+        return !str(JsonUtil.parseString(profile.aetherConfig), "extra").contains("--upstream")
+    }
+
+    /** Command-line flags (without the binary) for the given form values; [exitPort] makes Aether dial through Xray. */
+    fun flags(cfg: JsonObject?, configPath: String? = null, exitPort: Int? = null): List<String> {
         val a = mutableListOf<String>()
         a += listOf("--bind", "127.0.0.1:$SOCKS_PORT")
         val protocol = str(cfg, "protocol", "wg")
@@ -61,6 +70,7 @@ object AetherRunner {
         if (str(cfg, "psiphon", "off") != "off") a += listOf("--psiphon-bind", "127.0.0.1:$PSIPHON_PORT")
         a += "--quick-reconnect"
         configPath?.let { a += listOf("--config", it) }
+        exitPort?.let { a += listOf("--upstream", "socks5://127.0.0.1:$it") }
         str(cfg, "extra").split(Regex("\\s+")).filter { it.isNotEmpty() }.let { a += it }
         return a
     }
@@ -72,7 +82,11 @@ object AetherRunner {
         if (!bin.exists()) error("Aether binary ($LIB_NAME) is not bundled for this device ABI")
         val cfg = JsonUtil.parseString(profile.aetherConfig)
         val cmd = mutableListOf(bin.absolutePath)
-        cmd += flags(cfg, File(context.filesDir, "aether.toml").absolutePath)
+        cmd += flags(
+            cfg,
+            File(context.filesDir, "aether.toml").absolutePath,
+            EXIT_PORT.takeIf { usesExitNode(profile) },
+        )
         LogUtil.i(TAG, cmd.joinToString(" "))
         val pb = ProcessBuilder(cmd).directory(context.filesDir).redirectErrorStream(true)
         pb.environment()["HOME"] = context.filesDir.absolutePath

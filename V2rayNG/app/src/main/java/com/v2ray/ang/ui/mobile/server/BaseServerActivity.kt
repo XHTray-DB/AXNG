@@ -129,6 +129,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                 keyboardType = KeyboardType.Number,
                 isError = state.isPortError
             )
+            DialModeField(state.dialMode) { state.dialMode = it }
         }
     }
 
@@ -477,5 +478,28 @@ abstract class BaseServerActivity : BaseComponentActivity() {
         viewModel.deleteServer(guid) { deletedGuid ->
             finishDeleted(deletedGuid)
         }
+    }
+}
+
+
+/** dialModes the core understands as they are; picking one fills the text field, which stays hand-editable. */
+private val DIAL_MODE_PRESETS = listOf(
+    "oob.0",
+    "oob.0,0",
+    "ttl.10",
+    "Decoy222.auto.chatgpt.com",
+)
+
+/** dialMode goes to streamSettings.sockopt.dialMode; Xray reads it exactly as written. */
+@Composable
+internal fun DialModeField(value: String, onValueChange: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FormTextField(stringResource(R.string.server_lab_dial_mode), value, onValueChange)
+        FormDropdownField(
+            stringResource(R.string.server_lab_dial_mode_preset),
+            "",
+            DIAL_MODE_PRESETS,
+            onValueChange
+        )
     }
 }

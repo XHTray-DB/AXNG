@@ -71,6 +71,7 @@ open class FmtBase {
         config.xhttpMode = queryParam["mode"]
         config.xhttpExtra = queryParam["extra"]
         config.finalMask = queryParam["fm"]
+        config.dialMode = queryParam["dialMode"]
         config.coreExtra = queryParam["ce"]
 
         config.security = queryParam["security"]
@@ -118,6 +119,7 @@ open class FmtBase {
         config.mldsa65Verify?.nullIfBlank()?.let { dicQuery["pqv"] = it }
         config.flow?.nullIfBlank()?.let { dicQuery["flow"] = it }
         config.finalMask?.nullIfBlank()?.let { dicQuery["fm"] = it }
+        config.dialMode?.nullIfBlank()?.let { dicQuery["dialMode"] = it }
         config.coreExtra?.nullIfBlank()?.let { dicQuery["ce"] = it }
         config.kcpMtu?.let { dicQuery["mtu"] = it.toString() }
         config.kcpTti?.let { dicQuery["tti"] = it.toString() }

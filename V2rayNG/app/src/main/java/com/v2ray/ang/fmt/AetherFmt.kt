@@ -18,6 +18,7 @@ object AetherFmt : FmtBase() {
         if (JsonUtil.parseString(json) == null) return null
         config.aetherConfig = json
         config.finalMask = queryParam["fm"]?.nullIfBlank()
+        config.dialMode = queryParam["dialMode"]?.nullIfBlank()
         config.coreExtra = queryParam["ce"]?.nullIfBlank()
         config.remarks = Utils.decodeURIComponent(uri.fragment.orEmpty()).let { it.ifEmpty { "Aether" } }
         config.server = "127.0.0.1"
@@ -29,6 +30,7 @@ object AetherFmt : FmtBase() {
         val dicQuery = HashMap<String, String>()
         dicQuery["c"] = config.aetherConfig?.nullIfBlank() ?: "{}"
         config.finalMask?.nullIfBlank()?.let { dicQuery["fm"] = it }
+        config.dialMode?.nullIfBlank()?.let { dicQuery["dialMode"] = it }
         config.coreExtra?.nullIfBlank()?.let { dicQuery["ce"] = it }
         return toUri(config, "", dicQuery)
     }
