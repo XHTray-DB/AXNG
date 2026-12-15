@@ -10,6 +10,7 @@ import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.extension.nullIfBlank
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
@@ -924,6 +925,21 @@ object CoreOutboundBuilder {
      * carries the profile's finalMask and dialMode, which on the Aether outbound itself (loopback) do nothing.
      */
     fun toOutboundAetherExit(profileItem: ProfileItem): OutboundBean {
+        profileItem.aetherExitNode.nullIfBlank()?.let { name ->
+            val notNodes = setOf(
+                EConfigType.AETHER, EConfigType.CUSTOM, EConfigType.POLICYGROUP,
+                EConfigType.PROXYCHAIN, EConfigType.CUSTOM_OUTBOUND
+            )
+            val node = SettingsManager.getProfileEntryViaRemarks(name.trim())?.profile
+                ?.takeIf { it.configType !in notNodes }
+            val built = node?.let { convert(it) }
+            if (built != null) {
+                built.tag = AppConfig.TAG_EXIT_NODE
+                built.targetStrategy = null
+                return built
+            }
+            LogUtil.w("V2rayConfigManager", "Aether exit-node profile '$name' not found or not usable, using freedom")
+        }
         val outbound = OutboundBean(tag = AppConfig.TAG_EXIT_NODE, protocol = "freedom", mux = null)
         val mask = JsonUtil.parseString(profileItem.finalMask.nullIfBlank())
         if (mask != null) {

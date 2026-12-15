@@ -61,6 +61,7 @@ class ServerUiState(
     finalMask: String = "",
     dialMode: String = "",
     tcpUserTimeout: String = "",
+    aetherExitNode: String = "",
     coreExtra: String = "",
     aetherConfig: String = "",
     seed: String = "",
@@ -121,6 +122,7 @@ class ServerUiState(
     var finalMask by mutableStateOf(finalMask)
     var dialMode by mutableStateOf(dialMode)
     var tcpUserTimeout by mutableStateOf(tcpUserTimeout)
+    var aetherExitNode by mutableStateOf(aetherExitNode)
 
     /** The tcpUserTimeout field shows only where the outbound connects over TCP. */
     val tcpUserTimeoutApplies: Boolean
@@ -208,6 +210,7 @@ class ServerUiState(
             finalMask = finalMask.nullIfBlank(),
             dialMode = dialMode.nullIfBlank(),
             tcpUserTimeout = com.v2ray.ang.core.TcpUserTimeoutRule.parse(tcpUserTimeout),
+            aetherExitNode = aetherExitNode.nullIfBlank(),
             coreExtra = coreExtra.nullIfBlank(),
             aetherConfig = aetherConfig.nullIfBlank(),
             seed = seed.nullIfBlank(),
@@ -277,6 +280,7 @@ class ServerUiState(
                 finalMask = initialConfig.finalMask ?: "",
                 dialMode = initialConfig.dialMode ?: "",
                 tcpUserTimeout = initialConfig.tcpUserTimeout?.takeIf { it > 0 }?.toString() ?: "",
+                aetherExitNode = initialConfig.aetherExitNode ?: "",
                 coreExtra = initialConfig.coreExtra ?: "",
                 aetherConfig = initialConfig.aetherConfig ?: "",
                 seed = initialConfig.seed ?: "",

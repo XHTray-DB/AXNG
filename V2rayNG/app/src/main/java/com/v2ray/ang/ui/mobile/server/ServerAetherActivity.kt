@@ -1,6 +1,11 @@
 package com.v2ray.ang.ui.mobile.server
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,6 +18,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.AetherRunner
 import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.mobile.compose.FormDropdownField
 import com.v2ray.ang.ui.mobile.compose.FormTextField
 import com.v2ray.ang.util.JsonUtil
@@ -40,6 +46,15 @@ class ServerAetherActivity : BaseServerActivity() {
         var peerAddress by rememberSaveable { mutableStateOf(v("address", "")) }
         var peerPort by rememberSaveable { mutableStateOf(v("port", "")) }
         var extra by rememberSaveable { mutableStateOf(v("extra", "")) }
+        // Profiles whose outbound can be the exit-node Aether dials out through.
+        val exitNodes = remember {
+            SettingsManager.getProfileRemarks(
+                setOf(
+                    EConfigType.CUSTOM, EConfigType.AETHER, EConfigType.POLICYGROUP,
+                    EConfigType.PROXYCHAIN, EConfigType.CUSTOM_OUTBOUND
+                )
+            )
+        }
 
         fun toJson(): JsonObject = JsonObject().apply {
             addProperty("protocol", protocol)
@@ -62,6 +77,14 @@ class ServerAetherActivity : BaseServerActivity() {
                 saveServer(uiState)
             }
         ) {
+            OutlinedButton(
+                onClick = {
+                    startActivity(
+                        android.content.Intent(this@ServerAetherActivity, ServerAetherKeysActivity::class.java)
+                    )
+                },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            ) { Text("Get new WARP keys\u2026") }
             FormTextField(
                 label = stringResource(R.string.server_lab_remarks),
                 value = uiState.remarks,
@@ -102,9 +125,13 @@ class ServerAetherActivity : BaseServerActivity() {
             FormTextField(
                 stringResource(R.string.server_lab_aether_extra), extra, { extra = it }
             )
-            FormTextField(
-                stringResource(R.string.aether_lab_exit_final_mask), uiState.finalMask, { uiState.finalMask = it }
+            FormDropdownField(
+                "exit-node",
+                uiState.aetherExitNode.ifBlank { FREEDOM },
+                listOf(FREEDOM) + exitNodes,
+                { uiState.aetherExitNode = if (it == FREEDOM) "" else it }
             )
+            FinalMaskField(uiState.finalMask, stringResource(R.string.aether_lab_exit_final_mask)) { uiState.finalMask = it }
             DialModeField(uiState.dialMode, stringResource(R.string.aether_lab_exit_dial_mode)) { uiState.dialMode = it }
             FormTextField(
                 stringResource(R.string.aether_lab_exit_tcp_user_timeout),
@@ -121,5 +148,9 @@ class ServerAetherActivity : BaseServerActivity() {
                 { }
             )
         }
+    }
+
+    private companion object {
+        const val FREEDOM = "freedom (default)"
     }
 }

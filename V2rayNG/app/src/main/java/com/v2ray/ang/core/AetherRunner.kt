@@ -39,7 +39,7 @@ object AetherRunner {
 
     /** True when the profile's finalMask or dialMode must apply: Aether then dials out through Xray's exit-node. */
     fun usesExitNode(profile: ProfileItem): Boolean {
-        if (profile.finalMask.isNullOrBlank() && profile.dialMode.isNullOrBlank() && TcpUserTimeoutRule.valueOf(profile) == null) return false
+        if (profile.aetherExitNode.isNullOrBlank() && profile.finalMask.isNullOrBlank() && profile.dialMode.isNullOrBlank() && TcpUserTimeoutRule.valueOf(profile) == null) return false
         return !str(JsonUtil.parseString(profile.aetherConfig), "extra").contains("--upstream")
     }
 

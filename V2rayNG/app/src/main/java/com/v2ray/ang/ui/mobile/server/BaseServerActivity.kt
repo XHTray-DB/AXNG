@@ -259,11 +259,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     keyboardType = KeyboardType.Number
                 )
             }
-            FormTextField(
-                stringResource(R.string.server_lab_final_mask),
-                state.finalMask,
-                { state.finalMask = it }
-            )
+            FinalMaskField(state.finalMask) { state.finalMask = it }
             FormTextField(
                 stringResource(R.string.server_lab_core_extra),
                 state.coreExtra,
@@ -493,30 +489,4 @@ internal fun TcpUserTimeoutField(state: ServerUiState) {
         { state.tcpUserTimeout = it },
         keyboardType = KeyboardType.Number
     )
-}
-
-/** dialModes the core understands as they are; picking one fills the text field, which stays hand-editable. */
-private val DIAL_MODE_PRESETS = listOf(
-    "oob.0",
-    "oob.0,0",
-    "ttl.10",
-    "Decoy222.auto.chatgpt.com",
-)
-
-/** dialMode goes to streamSettings.sockopt.dialMode; Xray reads it exactly as written. */
-@Composable
-internal fun DialModeField(
-    value: String,
-    label: String = stringResource(R.string.server_lab_dial_mode),
-    onValueChange: (String) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FormTextField(label, value, onValueChange)
-        FormDropdownField(
-            stringResource(R.string.server_lab_dial_mode_preset),
-            "",
-            DIAL_MODE_PRESETS,
-            onValueChange
-        )
-    }
 }
