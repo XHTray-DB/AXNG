@@ -87,7 +87,6 @@ fun MainHome(
         }
     }
     val flag = countryFlag(exitInfo?.country)
-    val ipText = if (isRunning) exitInfo?.ipAddress ?: host else host
     // Measure the connection once after it comes up, so status and latency fill in on their own.
     LaunchedEffect(isRunning) {
         if (isRunning) {
@@ -97,6 +96,7 @@ fun MainHome(
     }
     val serverName = profile?.remarks.orEmpty().ifEmpty { "No server selected" }
     val host = profile?.server.orEmpty()
+    val ipText = if (isRunning) exitInfo?.ipAddress ?: host else host
     val cardShape = RoundedCornerShape(24.dp)
 
     Column(

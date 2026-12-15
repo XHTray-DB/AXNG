@@ -1,4 +1,4 @@
-# v2rayNG agent guide
+# AXNG agent guide
 
 ## Scope and precedence
 
