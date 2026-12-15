@@ -35,11 +35,22 @@ import com.v2ray.ang.handler.MmkvManager
 fun MainStatusHeader(
     isRunning: Boolean,
     selectedGuid: String?,
+    refreshKey: String = "",
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
-    val serverName = remember(selectedGuid) {
-        selectedGuid?.let { MmkvManager.decodeServerConfig(it)?.remarks }.orEmpty()
+    val profile = remember(selectedGuid) {
+        selectedGuid?.let { MmkvManager.decodeServerConfig(it) }
+    }
+    val serverName = profile?.remarks.orEmpty()
+    val address = profile?.let { p ->
+        val host = p.server.orEmpty()
+        val port = p.serverPort.orEmpty()
+        if (host.isEmpty()) "" else "${p.configType.name} • $host" + if (port.isEmpty()) "" else ":$port"
+    }.orEmpty()
+    // Re-read the last test result whenever the status text changes (a test just finished).
+    val delayMs = remember(selectedGuid, refreshKey) {
+        selectedGuid?.let { MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis } ?: 0L
     }
     val stateColor = if (isRunning) colors.tertiary else colors.outline
     val shape = RoundedCornerShape(20.dp)
@@ -82,12 +93,27 @@ fun MainStatusHeader(
             if (serverName.isNotEmpty()) {
                 Text(
                     text = serverName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (address.isNotEmpty()) {
+                Text(
+                    text = address,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        if (delayMs > 0L) {
+            Text(
+                text = "$delayMs ms",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.secondary
+            )
         }
     }
 }

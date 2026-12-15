@@ -110,9 +110,22 @@ class MainViewModel(
     // Probe results are finite and must remain lossless until the ViewModel coalesces them.
     private val mainServiceEventChannel = Channel<MainServiceEvent>(Channel.UNLIMITED)
 
+    private val _speed = MutableStateFlow(SpeedInfo())
+
+    /** Live proxy speed in bytes per second, published by the service process. */
+    val speed: StateFlow<SpeedInfo> = _speed.asStateFlow()
+
     private val serviceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val safeIntent = intent ?: return
+            if (safeIntent.getIntExtra("key", 0) == AppConfig.MSG_SPEED_UPDATE) {
+                val parts = safeIntent.getStringExtra("content").orEmpty().split("|")
+                _speed.value = SpeedInfo(
+                    up = parts.getOrNull(0)?.toLongOrNull() ?: 0L,
+                    down = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+                )
+                return
+            }
             val requestId = safeIntent.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
             val event = when (safeIntent.getIntExtra("key", 0)) {
                 AppConfig.MSG_STATE_RUNNING -> MainServiceEvent.StateRunning
@@ -1203,3 +1216,6 @@ class MainViewModel(
         const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
     }
 }
+
+/** Proxy traffic speed in bytes per second. */
+data class SpeedInfo(val up: Long = 0L, val down: Long = 0L)

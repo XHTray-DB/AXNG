@@ -51,6 +51,7 @@ fun MainScreen(
     val groups = uiState.groups
     val isLoading by mainViewModel.isLoading.collectAsStateWithLifecycle()
     val isRunning = uiState.isRunning
+    val speed by mainViewModel.speed.collectAsStateWithLifecycle()
     val displayText = mainViewModel.formatStatus(uiState.status)
     val selectedGuid = uiState.selectedGuid
     val doubleColumnDisplay = uiState.doubleColumnDisplay
@@ -212,7 +213,13 @@ fun MainScreen(
                         MainStatusHeader(
                             isRunning = isRunning,
                             selectedGuid = selectedGuid,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            refreshKey = displayText,
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
+                        )
+                        MainSpeedCards(
+                            upBytesPerSec = if (isRunning) speed.up else 0L,
+                            downBytesPerSec = if (isRunning) speed.down else 0L,
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
                         )
                         if (groups.size > 1) {
                             GroupTabBar(
@@ -270,6 +277,7 @@ fun MainScreen(
                     isRunning = isRunning,
                     isDarkTheme = isDarkTheme,
                     onAction = onAction,
+                    onNavigate = onNavigate,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .onSizeChanged { bottomBarHeightPx = it.height }
