@@ -601,4 +601,6 @@
     <string name="action_more">More</string>
     <string name="action_clear">Clear</string>
     <string name="connection_connected_tv">Connected</string>
+    <string name="server_lab_core_extra">Core extra JSON: { "sockopt": {dialMode, tcpKeepAliveCount, tcpHandshakeTimeout, fallback, happyEyeballs}, "tlsHandshakeTimeout": N }</string>
+    <string name="title_pref_core_global_extra">Core global extra JSON: { "dns": {...}, "freedomClose": {...} }</string>
 </resources>

@@ -476,8 +476,30 @@ object CoreConfigManager {
         return ConfigResult(
             status = true,
             guid = configContext.guid,
-            content = JsonUtil.toJsonPretty(v2rayConfig) ?: ""
+            content = applyGlobalCoreExtra(JsonUtil.toJsonPretty(v2rayConfig) ?: "")
         )
+    }
+
+    /** Overlay user-defined core-only fields: dns.* keys and freedom "close" block. */
+    private fun applyGlobalCoreExtra(json: String): String {
+        val extra = JsonUtil.parseString(MmkvManager.decodeSettingsString(AppConfig.PREF_CORE_GLOBAL_EXTRA)) ?: return json
+        val root = JsonUtil.parseString(json) ?: return json
+        extra.get("dns")?.takeIf { it.isJsonObject }?.asJsonObject?.let { d ->
+            root.get("dns")?.takeIf { it.isJsonObject }?.asJsonObject?.let { dns ->
+                d.entrySet().forEach { dns.add(it.key, it.value) }
+            }
+        }
+        extra.get("freedomClose")?.takeIf { it.isJsonObject }?.let { c ->
+            root.get("outbounds")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { ob ->
+                val o = ob.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
+                if (o.get("protocol")?.asString == "freedom") {
+                    val st = o.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
+                        ?: JsonObject().also { o.add("settings", it) }
+                    st.add("close", c)
+                }
+            }
+        }
+        return JsonUtil.toJsonPretty(root) ?: json
     }
 
     /**

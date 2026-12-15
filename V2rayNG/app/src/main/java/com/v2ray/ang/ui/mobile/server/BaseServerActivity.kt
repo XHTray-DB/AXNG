@@ -262,6 +262,11 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                 state.finalMask,
                 { state.finalMask = it }
             )
+            FormTextField(
+                stringResource(R.string.server_lab_core_extra),
+                state.coreExtra,
+                { state.coreExtra = it }
+            )
             if (state.network == NetworkType.WS.type || state.network == NetworkType.XHTTP.type) {
                 FormDropdownField(
                     stringResource(R.string.server_lab_browser_dialer),

@@ -727,7 +727,10 @@ object CoreOutboundBuilder {
         }
 
         streamSettings.security = streamSecurity.nullIfBlank()
-        if (streamSettings.security == null) return
+        if (streamSettings.security == null) {
+            applyCoreExtra(streamSettings, profileItem.coreExtra)
+            return
+        }
         val tlsSetting = OutboundBean.StreamSettingsBean.TlsSettingsBean(
             allowInsecure = allowInsecure,
             serverName = sni.nullIfBlank(),
@@ -749,8 +752,28 @@ object CoreOutboundBuilder {
             streamSettings.realitySettings = tlsSetting
         }
 
+        applyCoreExtra(streamSettings, profileItem.coreExtra)
         if (profileItem.finalMask.isNullOrEmpty()) {
             updateOutboundFragment(streamSettings)
+        }
+    }
+
+    /**
+     * Overlays per-profile core-only fields: "sockopt" keys (dialMode, fallback, tcpKeepAliveCount,
+     * tcpHandshakeTimeout, happyEyeballs...) and "tlsHandshakeTimeout".
+     */
+    private fun applyCoreExtra(streamSettings: OutboundBean.StreamSettingsBean, raw: String?) {
+        val extra = JsonUtil.parseString(raw) ?: return
+        extra.get("sockopt")?.takeIf { it.isJsonObject }?.asJsonObject?.let { so ->
+            val base = JsonUtil.parseString(
+                JsonUtil.toJson(streamSettings.sockopt ?: OutboundBean.StreamSettingsBean.SockoptBean())
+            ) ?: com.google.gson.JsonObject()
+            so.entrySet().forEach { base.add(it.key, it.value) }
+            JsonUtil.fromJson(base.toString(), OutboundBean.StreamSettingsBean.SockoptBean::class.java)
+                ?.let { streamSettings.sockopt = it }
+        }
+        extra.get("tlsHandshakeTimeout")?.takeIf { it.isJsonPrimitive }?.asInt?.let { t ->
+            (streamSettings.tlsSettings ?: streamSettings.realitySettings)?.tlsHandshakeTimeout = t
         }
     }
 

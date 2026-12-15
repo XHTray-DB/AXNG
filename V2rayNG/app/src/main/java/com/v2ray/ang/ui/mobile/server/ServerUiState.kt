@@ -59,6 +59,7 @@ class ServerUiState(
     xdriveSecrets: String = "",
     xdriveExtra: String = "",
     finalMask: String = "",
+    coreExtra: String = "",
     seed: String = "",
     kcpMtu: String = "",
     kcpTti: String = "",
@@ -115,6 +116,7 @@ class ServerUiState(
     var xdriveSecrets by mutableStateOf(xdriveSecrets)
     var xdriveExtra by mutableStateOf(xdriveExtra)
     var finalMask by mutableStateOf(finalMask)
+    var coreExtra by mutableStateOf(coreExtra)
     var seed by mutableStateOf(seed)
     var kcpMtu by mutableStateOf(kcpMtu)
     var kcpTti by mutableStateOf(kcpTti)
@@ -194,6 +196,7 @@ class ServerUiState(
             xdriveSecrets = if (isXdrive) xdriveSecrets.nullIfBlank() else null,
             xdriveExtra = if (isXdrive) xdriveExtra.nullIfBlank() else null,
             finalMask = finalMask.nullIfBlank(),
+            coreExtra = coreExtra.nullIfBlank(),
             seed = seed.nullIfBlank(),
             kcpMtu = kcpMtu.toIntOrNull(),
             kcpTti = kcpTti.toIntOrNull(),
@@ -259,6 +262,7 @@ class ServerUiState(
                 xdriveSecrets = initialConfig.xdriveSecrets ?: "",
                 xdriveExtra = initialConfig.xdriveExtra ?: "",
                 finalMask = initialConfig.finalMask ?: "",
+                coreExtra = initialConfig.coreExtra ?: "",
                 seed = initialConfig.seed ?: "",
                 kcpMtu = initialConfig.kcpMtu?.toString() ?: "",
                 kcpTti = initialConfig.kcpTti?.toString() ?: "",

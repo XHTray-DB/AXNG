@@ -207,6 +207,10 @@ data class V2rayConfig(
                 var domainStrategy: String? = null,
                 var addressPortStrategy: String? = null,
                 var happyEyeballs: HappyEyeballsBean? = null,
+                var dialMode: String? = null,
+                var tcpKeepAliveCount: Int? = null,
+                var tcpHandshakeTimeout: Int? = null,
+                var fallback: Map<String, Any>? = null,
             )
 
             data class HappyEyeballsBean(
@@ -214,6 +218,8 @@ data class V2rayConfig(
                 var maxConcurrentTry: Int? = 4,
                 var tryDelayMs: Int? = 250, // ms
                 var interleave: Int? = null,
+                var successDefinition: String? = null,
+                var assuranceFirstInterleave: Boolean? = null,
             )
 
             data class TlsSettingsBean(
@@ -235,6 +241,7 @@ data class V2rayConfig(
                 val curvePreferences: List<String>? = null,
                 val echSockopt: SockoptBean? = null,
                 val useSystemCA: Boolean? = null,
+                var tlsHandshakeTimeout: Int? = null,
                 // REALITY settings
                 var publicKey: String? = null,
                 var shortId: String? = null,

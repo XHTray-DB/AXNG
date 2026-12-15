@@ -154,6 +154,7 @@ fun SettingsScreen(
     var routeOnlyEnabled by rememberMmkvBool(AppConfig.PREF_ROUTE_ONLY_ENABLED, false)
     var remoteDns by rememberMmkvString(AppConfig.PREF_REMOTE_DNS, "")
     var domesticDns by rememberMmkvString(AppConfig.PREF_DOMESTIC_DNS, "")
+    var coreGlobalExtra by rememberMmkvString(AppConfig.PREF_CORE_GLOBAL_EXTRA, "")
     var dnsParallelQuery by rememberMmkvBool(AppConfig.PREF_DNS_PARALLEL_QUERY, false)
     var dnsServeStale by rememberMmkvBool(AppConfig.PREF_DNS_SERVE_STALE, false)
     var validateRegion by rememberMmkvBool(AppConfig.PREF_DNS_VALIDATE_REGION, true)
@@ -469,6 +470,11 @@ fun SettingsScreen(
                     title = stringResource(R.string.title_pref_domestic_dns),
                     value = domesticDns,
                     onValueChanged = { domesticDns = it }
+                )
+                SettingsEditItem(
+                    title = stringResource(R.string.title_pref_core_global_extra),
+                    value = coreGlobalExtra,
+                    onValueChanged = { coreGlobalExtra = it }
                 )
                 SettingsSwitchItem(
                     title = stringResource(R.string.title_dns_parallel_query),
