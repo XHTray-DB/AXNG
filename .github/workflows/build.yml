@@ -64,6 +64,11 @@ jobs:
       run: |
         cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
 
+    # Routing names geosite:/geoip: lists and the core refuses to start without the files; *.dat is
+    # git-ignored, so the build fetches them into the app assets (the app copies them on first start).
+    - name: Fetch the geo files
+      run: bash fetch-geo.sh
+
     - name: Clone my AndroidLibXrayLite fork
       run: |
         git clone --depth 1 https://github.com/XHTray-DB/AndroidLibXrayLite AndroidLibXrayLite

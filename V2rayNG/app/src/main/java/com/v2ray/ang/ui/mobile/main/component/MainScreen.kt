@@ -52,6 +52,7 @@ fun MainScreen(
     val isLoading by mainViewModel.isLoading.collectAsStateWithLifecycle()
     val isRunning = uiState.isRunning
     val speed by mainViewModel.speed.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(MAIN_TAB_HOME) }
     val displayText = mainViewModel.formatStatus(uiState.status)
     val selectedGuid = uiState.selectedGuid
     val doubleColumnDisplay = uiState.doubleColumnDisplay
@@ -199,7 +200,7 @@ fun MainScreen(
             val bottomBarHeight = with(LocalDensity.current) { bottomBarHeightPx.toDp() }
 
             Box(Modifier.fillMaxSize()) {
-                if (groups.isNotEmpty()) {
+                if (tab == MAIN_TAB_SERVERS && groups.isNotEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -210,17 +211,6 @@ fun MainScreen(
                                 end = innerPadding.calculateEndPadding(layoutDirection)
                             )
                     ) {
-                        MainStatusHeader(
-                            isRunning = isRunning,
-                            selectedGuid = selectedGuid,
-                            refreshKey = displayText,
-                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
-                        )
-                        MainSpeedCards(
-                            upBytesPerSec = if (isRunning) speed.up else 0L,
-                            downBytesPerSec = if (isRunning) speed.down else 0L,
-                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
-                        )
                         if (groups.size > 1) {
                             GroupTabBar(
                                 groups = groups,
@@ -272,11 +262,23 @@ fun MainScreen(
                         }
                     }
                 }
-                MainBottomBar(
-                    displayText = displayText,
-                    isRunning = isRunning,
-                    isDarkTheme = isDarkTheme,
-                    onAction = onAction,
+                if (tab == MAIN_TAB_HOME) {
+                    MainHome(
+                        isRunning = isRunning,
+                        selectedGuid = selectedGuid,
+                        displayText = displayText,
+                        upBytesPerSec = speed.up,
+                        downBytesPerSec = speed.down,
+                        bottomInset = bottomBarHeight,
+                        onToggle = { onAction(MainAction.ToggleService) },
+                        onTest = { onAction(MainAction.TestCurrentServer) },
+                        onOpenServers = { tab = MAIN_TAB_SERVERS },
+                        modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
+                    )
+                }
+                MainNavBar(
+                    selectedTab = tab,
+                    onSelectTab = { tab = it },
                     onNavigate = onNavigate,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
