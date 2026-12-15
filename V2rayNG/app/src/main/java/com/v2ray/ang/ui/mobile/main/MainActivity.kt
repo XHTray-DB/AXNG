@@ -36,6 +36,7 @@ import com.v2ray.ang.ui.mobile.server.ServerGroupActivity
 import com.v2ray.ang.ui.mobile.server.ServerHttpActivity
 import com.v2ray.ang.ui.mobile.server.ServerHysteria2Activity
 import com.v2ray.ang.ui.mobile.server.ServerMasqueActivity
+import com.v2ray.ang.ui.mobile.server.ServerAetherActivity
 import com.v2ray.ang.ui.mobile.server.ServerProxyChainActivity
 import com.v2ray.ang.ui.mobile.server.ServerShadowsocksActivity
 import com.v2ray.ang.ui.mobile.server.ServerSocksActivity
