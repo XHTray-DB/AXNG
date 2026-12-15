@@ -52,6 +52,11 @@ data class ProfileItem(
     var echConfigList: String? = null,
     var verifyPeerCertByName: String? = null,
     var pinnedCA256: String? = null,
+    var cipherSuites: String? = null,
+    var curvePreferences: String? = null,
+    var sessionResumption: Boolean? = null,
+    var echOutbound: String? = null,
+    var targetStrategy: String? = null,
 
     var publicKey: String? = null,
     var shortId: String? = null,

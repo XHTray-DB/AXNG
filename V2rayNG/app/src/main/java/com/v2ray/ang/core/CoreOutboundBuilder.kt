@@ -43,6 +43,7 @@ object CoreOutboundBuilder {
         if (profileItem.configType != EConfigType.AETHER) {
             applyDialMode(outbound, profileItem.dialMode)
             applyTcpUserTimeout(outbound, TcpUserTimeoutRule.valueOf(profileItem))
+            profileItem.targetStrategy.nullIfBlank()?.takeIf { it != "AsIs" }?.let { outbound.targetStrategy = it }
         }
         val ret = updateOutboundWithGlobalSettings(outbound)
         if (!ret) return null
@@ -754,6 +755,7 @@ object CoreOutboundBuilder {
             applyCoreExtra(streamSettings, profileItem.coreExtra)
             return
         }
+        val isTls = streamSettings.security == AppConfig.TLS
         val tlsSetting = OutboundBean.StreamSettingsBean.TlsSettingsBean(
             allowInsecure = allowInsecure,
             serverName = sni.nullIfBlank(),
@@ -762,6 +764,13 @@ object CoreOutboundBuilder {
             echConfigList = profileItem.echConfigList.nullIfBlank(),
             verifyPeerCertByName = profileItem.verifyPeerCertByName.nullIfBlank(),
             pinnedPeerCertSha256 = profileItem.pinnedCA256.nullIfBlank(),
+            cipherSuites = if (isTls) profileItem.cipherSuites.nullIfBlank()?.trim()?.replace(Regex("[,\\s]+"), ":") else null,
+            curvePreferences = if (isTls) {
+                profileItem.curvePreferences?.split(Regex("[,:\\s]+"))?.map { it.trim() }?.filter { it.isNotEmpty() }
+                    .takeIf { !it.isNullOrEmpty() }
+            } else null,
+            enableSessionResumption = if (isTls) profileItem.sessionResumption?.takeIf { it } else null,
+            echOutbound = if (isTls) parseEchOutbound(profileItem.echOutbound) else null,
             publicKey = profileItem.publicKey.nullIfBlank(),
             shortId = profileItem.shortId.nullIfBlank(),
             spiderX = profileItem.spiderX.nullIfBlank(),
@@ -785,6 +794,14 @@ object CoreOutboundBuilder {
      * Overlays per-profile core-only fields: "sockopt" keys (dialMode, fallback, tcpKeepAliveCount,
      * tcpHandshakeTimeout, happyEyeballs...) and "tlsHandshakeTimeout".
      */
+    /** echOutbound is raw JSON ({ OutboundObject }); an unparsable value is logged and left out. */
+    private fun parseEchOutbound(raw: String?): Any? {
+        if (raw.isNullOrBlank()) return null
+        val parsed = JsonUtil.parseString(raw)
+        if (parsed == null) LogUtil.w("V2rayConfigManager", "Invalid echOutbound JSON, ignored")
+        return parsed
+    }
+
     private fun applyCoreExtra(streamSettings: OutboundBean.StreamSettingsBean, raw: String?) {
         val extra = JsonUtil.parseString(raw) ?: return
         extra.get("sockopt")?.takeIf { it.isJsonObject }?.asJsonObject?.let { so ->

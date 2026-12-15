@@ -92,6 +92,11 @@ open class FmtBase {
         config.echConfigList = queryParam["ech"]
         config.verifyPeerCertByName = queryParam["vcn"]
         config.pinnedCA256 = queryParam["pcs"]
+        config.cipherSuites = queryParam["cs"]?.nullIfBlank()
+        config.curvePreferences = queryParam["cv"]?.nullIfBlank()
+        config.sessionResumption = queryParam["sr"]?.let { it == "1" || it.equals("true", true) }?.takeIf { it }
+        config.echOutbound = queryParam["eo"]?.nullIfBlank()
+        config.targetStrategy = queryParam["ts"]?.nullIfBlank()
         config.publicKey = queryParam["pbk"]
         config.shortId = queryParam["sid"]
         config.spiderX = queryParam["spx"]
@@ -113,6 +118,11 @@ open class FmtBase {
         config.echConfigList?.nullIfBlank()?.let { dicQuery["ech"] = it }
         config.verifyPeerCertByName?.nullIfBlank()?.let { dicQuery["vcn"] = it }
         config.pinnedCA256?.nullIfBlank()?.let { dicQuery["pcs"] = it }
+        config.cipherSuites?.nullIfBlank()?.let { dicQuery["cs"] = it }
+        config.curvePreferences?.nullIfBlank()?.let { dicQuery["cv"] = it }
+        if (config.sessionResumption == true) dicQuery["sr"] = "1"
+        config.echOutbound?.nullIfBlank()?.let { dicQuery["eo"] = it }
+        config.targetStrategy?.nullIfBlank()?.let { dicQuery["ts"] = it }
         config.fingerPrint?.nullIfBlank()?.let { dicQuery["fp"] = it }
         config.publicKey?.nullIfBlank()?.let { dicQuery["pbk"] = it }
         config.shortId?.nullIfBlank()?.let { dicQuery["sid"] = it }

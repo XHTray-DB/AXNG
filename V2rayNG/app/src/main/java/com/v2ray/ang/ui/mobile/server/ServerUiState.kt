@@ -80,6 +80,11 @@ class ServerUiState(
     echConfigList: String = "",
     verifyPeerCertByName: String = "",
     pinnedCA256: String = "",
+    cipherSuites: String = "",
+    curvePreferences: String = "",
+    sessionResumption: Boolean = false,
+    echOutbound: String = "",
+    targetStrategy: String = "",
     isFetchingCert: Boolean = false
 ) {
     var configType by mutableStateOf(configType)
@@ -145,6 +150,11 @@ class ServerUiState(
     var echConfigList by mutableStateOf(echConfigList)
     var verifyPeerCertByName by mutableStateOf(verifyPeerCertByName)
     var pinnedCA256 by mutableStateOf(pinnedCA256)
+    var cipherSuites by mutableStateOf(cipherSuites)
+    var curvePreferences by mutableStateOf(curvePreferences)
+    var sessionResumption by mutableStateOf(sessionResumption)
+    var echOutbound by mutableStateOf(echOutbound)
+    var targetStrategy by mutableStateOf(targetStrategy)
     var isFetchingCert by mutableStateOf(isFetchingCert)
 
     var isRemarksError by mutableStateOf(false)
@@ -231,7 +241,12 @@ class ServerUiState(
             mldsa65Verify = mldsa65Verify,
             echConfigList = echConfigList,
             verifyPeerCertByName = verifyPeerCertByName,
-            pinnedCA256 = pinnedCA256
+            pinnedCA256 = pinnedCA256,
+            cipherSuites = cipherSuites.nullIfBlank(),
+            curvePreferences = curvePreferences.nullIfBlank(),
+            sessionResumption = sessionResumption.takeIf { it },
+            echOutbound = echOutbound.nullIfBlank(),
+            targetStrategy = targetStrategy.nullIfBlank()
         )
     }
 
@@ -298,7 +313,12 @@ class ServerUiState(
                 mldsa65Verify = initialConfig.mldsa65Verify ?: "",
                 echConfigList = initialConfig.echConfigList ?: "",
                 verifyPeerCertByName = initialConfig.verifyPeerCertByName ?: "",
-                pinnedCA256 = initialConfig.pinnedCA256 ?: ""
+                pinnedCA256 = initialConfig.pinnedCA256 ?: "",
+                cipherSuites = initialConfig.cipherSuites ?: "",
+                curvePreferences = initialConfig.curvePreferences ?: "",
+                sessionResumption = initialConfig.sessionResumption == true,
+                echOutbound = initialConfig.echOutbound ?: "",
+                targetStrategy = initialConfig.targetStrategy ?: ""
             )
 
         fun from(

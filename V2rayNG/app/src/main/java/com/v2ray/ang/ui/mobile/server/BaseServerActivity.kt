@@ -273,6 +273,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     { state.browserDialerMode = it }
                 )
             }
+            TargetStrategyField(state.targetStrategy) { state.targetStrategy = it }
         }
     }
 
@@ -329,11 +330,23 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     options.alpnOptions,
                     { state.alpn = it }
                 )
+                CipherSuitesField(state.cipherSuites) { state.cipherSuites = it }
+                CurvePreferencesField(state.curvePreferences) { state.curvePreferences = it }
+                SettingsSwitchItem(
+                    title = stringResource(R.string.server_lab_session_resumption),
+                    checked = state.sessionResumption,
+                    onCheckedChange = { state.sessionResumption = it }
+                )
                 if (showEchConfigList) {
                     FormTextField(
                         stringResource(R.string.server_lab_ech_config_list),
                         state.echConfigList,
                         { state.echConfigList = it }
+                    )
+                    FormTextField(
+                        stringResource(R.string.server_lab_ech_outbound),
+                        state.echOutbound,
+                        { state.echOutbound = it }
                     )
                 }
                 FormTextField(

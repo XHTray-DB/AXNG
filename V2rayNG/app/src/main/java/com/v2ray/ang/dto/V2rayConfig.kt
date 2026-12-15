@@ -238,6 +238,7 @@ data class V2rayConfig(
                 var echConfigList: String? = null,
                 var verifyPeerCertByName: String? = null,
                 var pinnedPeerCertSha256: String? = null,
+                var echOutbound: Any? = null,
                 val rejectUnknownSni: Boolean? = null,
                 val curvePreferences: List<String>? = null,
                 val echSockopt: SockoptBean? = null,
