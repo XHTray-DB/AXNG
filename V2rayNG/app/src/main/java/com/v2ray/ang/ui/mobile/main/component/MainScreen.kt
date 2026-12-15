@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
 import com.v2ray.ang.ui.mobile.compose.QRCodeDialog
@@ -53,6 +54,9 @@ fun MainScreen(
     val isRunning = uiState.isRunning
     val speed by mainViewModel.speed.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(MAIN_TAB_HOME) }
+    var showWelcome by remember {
+        mutableStateOf(!MmkvManager.decodeSettingsBool("pref_axng_welcome_seen"))
+    }
     val displayText = mainViewModel.formatStatus(uiState.status)
     val selectedGuid = uiState.selectedGuid
     val doubleColumnDisplay = uiState.doubleColumnDisplay
@@ -150,6 +154,7 @@ fun MainScreen(
         )
     }
 
+    Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -286,5 +291,12 @@ fun MainScreen(
                 )
             }
         }
+    }
+    if (showWelcome) {
+        MainWelcome(onStart = {
+            MmkvManager.encodeSettings("pref_axng_welcome_seen", true)
+            showWelcome = false
+        })
+    }
     }
 }

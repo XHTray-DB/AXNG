@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.handler.MmkvManager
+import kotlinx.coroutines.delay
 
 /**
  * Home tab: status card, live speed, the big connect orb and a card for the selected server.
@@ -52,8 +54,21 @@ fun MainHome(
 ) {
     val colors = MaterialTheme.colorScheme
     val profile = remember(selectedGuid) { selectedGuid?.let { MmkvManager.decodeServerConfig(it) } }
-    val delayMs = remember(selectedGuid, displayText) {
+    val storedDelay = remember(selectedGuid, displayText) {
         selectedGuid?.let { MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis } ?: 0L
+    }
+    // Fall back to the number in the last status text ("... took 120ms").
+    val delayMs = if (storedDelay > 0L) {
+        storedDelay
+    } else {
+        Regex("(\\d+)\\s*ms", RegexOption.IGNORE_CASE).find(displayText)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    }
+    // Measure the connection once after it comes up, so status and latency fill in on their own.
+    LaunchedEffect(isRunning) {
+        if (isRunning) {
+            delay(2000)
+            onTest()
+        }
     }
     val serverName = profile?.remarks.orEmpty().ifEmpty { "No server selected" }
     val host = profile?.server.orEmpty()
