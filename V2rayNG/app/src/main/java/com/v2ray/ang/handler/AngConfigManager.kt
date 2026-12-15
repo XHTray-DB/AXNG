@@ -52,6 +52,7 @@ object AngConfigManager {
             EConfigType.WIREGUARD.protocolScheme to WireguardFmt::parse,
             EConfigType.HYSTERIA2.protocolScheme to Hysteria2Fmt::parse,
             EConfigType.MASQUE.protocolScheme to MasqueFmt::parse,
+            EConfigType.AETHER.protocolScheme to AetherFmt::parse,
             AppConfig.HY2 to Hysteria2Fmt::parse,
         )
     }
@@ -169,6 +170,7 @@ object AngConfigManager {
                 EConfigType.WIREGUARD -> WireguardFmt.toUri(config)
                 EConfigType.HYSTERIA2 -> Hysteria2Fmt.toUri(config)
                 EConfigType.MASQUE -> MasqueFmt.toUri(config)
+                EConfigType.AETHER -> AetherFmt.toUri(config)
                 else -> {}
             }
         } catch (e: Exception) {

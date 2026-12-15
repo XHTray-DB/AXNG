@@ -42,6 +42,7 @@ data class ProfileItem(
     var xdriveExtra: String? = null,
     var finalMask: String? = null,
     var coreExtra: String? = null,
+    var aetherConfig: String? = null,
 
     var security: String? = null,
     var sni: String? = null,

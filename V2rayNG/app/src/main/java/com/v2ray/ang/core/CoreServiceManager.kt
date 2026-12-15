@@ -130,6 +130,9 @@ object CoreServiceManager {
         val guid = MmkvManager.getSelectServer() ?: error("No server selected")
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
 
+        if (config.configType == com.v2ray.ang.enums.EConfigType.AETHER) {
+            AetherRunner.start(service, config)
+        }
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
         val result = CoreConfigManager.getV2rayConfig(service, guid)
         LogUtil.d(AppConfig.TAG, result.content)
@@ -190,6 +193,7 @@ object CoreServiceManager {
      * @return True if the core was stopped successfully, false otherwise.
      */
     fun stopCoreLoop(): Boolean {
+        AetherRunner.stop()
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
 

@@ -233,6 +233,8 @@ object AppConfig {
     const val HYSTERIA = "hysteria://"
     const val HYSTERIA2 = "hysteria2://"
     const val MASQUE = "masque://"
+    const val AETHER = "aether://"
+    const val AETHER_PORT = 10819
     const val HY2 = "hy2://"
     const val V2RAYNFMTS = "v2rayn://"
 

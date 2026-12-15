@@ -32,6 +32,7 @@ object CoreOutboundBuilder {
             EConfigType.WIREGUARD -> toOutboundWireguard(profileItem)
             EConfigType.HYSTERIA2 -> toOutboundHysteria2(profileItem)
             EConfigType.MASQUE -> toOutboundMasque(profileItem)
+            EConfigType.AETHER -> toOutboundAether(profileItem)
             EConfigType.HTTP -> toOutboundHttp(profileItem)
             else -> null
         }
@@ -212,6 +213,22 @@ object CoreOutboundBuilder {
             populateTlsSettings(it, profileItem, sni)
         }
 
+        return outboundBean
+    }
+
+    /** Aether runs as a local SOCKS5 proxy; the core dials it like any SOCKS outbound. */
+    private fun toOutboundAether(profileItem: ProfileItem): OutboundBean? {
+        val outboundBean = createInitOutbound(EConfigType.SOCKS) ?: return null
+        outboundBean.settings?.let { settings ->
+            settings.address = "127.0.0.1"
+            settings.port = AetherRunner.outboundPort(profileItem)
+            settings.level = AppConfig.DEFAULT_LEVEL
+        }
+        if (!profileItem.coreExtra.isNullOrBlank()) {
+            val ss = outboundBean.streamSettings ?: OutboundBean.StreamSettingsBean()
+            applyCoreExtra(ss, profileItem.coreExtra)
+            outboundBean.streamSettings = ss
+        }
         return outboundBean
     }
 

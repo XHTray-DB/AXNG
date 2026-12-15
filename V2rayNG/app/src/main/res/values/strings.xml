@@ -603,4 +603,13 @@
     <string name="connection_connected_tv">Connected</string>
     <string name="server_lab_core_extra">Core extra JSON: { "sockopt": {dialMode, tcpKeepAliveCount, tcpHandshakeTimeout, fallback, happyEyeballs}, "tlsHandshakeTimeout": N }</string>
     <string name="title_pref_core_global_extra">Core global extra JSON: { "dns": {...}, "freedomClose": {...} }</string>
+    <string name="menu_item_import_config_manually_aether">Add Aether config manually</string>
+    <string name="server_lab_aether_protocol">Protocol</string>
+    <string name="server_lab_aether_scan">Scan mode</string>
+    <string name="server_lab_aether_noize">Obfuscation</string>
+    <string name="server_lab_aether_ip">IP version</string>
+    <string name="server_lab_aether_tor">Tor</string>
+    <string name="server_lab_aether_psiphon">Psiphon</string>
+    <string name="server_lab_aether_extra">Extra Aether flags</string>
+    <string name="server_lab_aether_command">Aether command</string>
 </resources>

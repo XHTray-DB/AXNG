@@ -64,6 +64,22 @@ jobs:
       run: |
         cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
 
+    - name: Fetch Aether (Android arm64 release)
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        mkdir -p aether-dl && cd aether-dl
+        gh release download -R CluvexStudio/Aether -p 'aether-android-*.tar.gz'
+        ls -la
+        F=$(ls | grep -Ei 'arm64|aarch64' | head -1)
+        [ -n "$F" ] || { echo "no android arm64 asset found"; exit 1; }
+        tar -xzf "$F"
+        BIN=$(find . -type f -name aether | head -1)
+        [ -n "$BIN" ] || { echo "aether binary not found in archive"; exit 1; }
+        mkdir -p ../V2rayNG/app/libs/arm64-v8a
+        cp "$BIN" ../V2rayNG/app/libs/arm64-v8a/libaether.so
+        chmod +x ../V2rayNG/app/libs/arm64-v8a/libaether.so
+
     # Routing names geosite:/geoip: lists and the core refuses to start without the files; *.dat is
     # git-ignored, so the build fetches them into the app assets (the app copies them on first start).
     - name: Fetch the geo files
