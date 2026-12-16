@@ -41,6 +41,7 @@ object SettingsManager {
         initRoutingRulesets(context)
         migrateServerListToSubscriptions()
         migrateHysteria2PinSHA256()
+        migrateCloudflareFriendlyDefaults()
         migrateProxyChainProfileList()
     }
 
@@ -499,6 +500,27 @@ object SettingsManager {
         if (MmkvManager.decodeSettingsString(key).isNullOrEmpty()) {
             MmkvManager.encodeSettings(key, default)
         }
+    }
+
+    /**
+     * Servers hosted on Cloudflare Workers cannot open connections to Cloudflare addresses, so DNS to
+     * 1.1.1.1 / cloudflare-dns.com and lookups to Cloudflare-hosted sites never get an answer through them.
+     * Moves settings that still hold the old defaults to non-Cloudflare ones; custom values are left alone.
+     */
+    private fun migrateCloudflareFriendlyDefaults() {
+        val migrationKey = "cloudflare_friendly_defaults_migrated"
+        if (MmkvManager.decodeSettingsBool(migrationKey, false)) {
+            return
+        }
+        fun swap(key: String, old: String, new: String) {
+            if (MmkvManager.decodeSettingsString(key)?.trim() == old) {
+                MmkvManager.encodeSettings(key, new)
+            }
+        }
+        swap(AppConfig.PREF_VPN_DNS, AppConfig.LEGACY_DNS_VPN, AppConfig.DNS_VPN)
+        swap(AppConfig.PREF_REMOTE_DNS, AppConfig.LEGACY_DNS_PROXY, AppConfig.DNS_PROXY)
+        swap(AppConfig.PREF_IP_API_URL, AppConfig.LEGACY_IP_API_URL, AppConfig.IP_API_URL)
+        MmkvManager.encodeSettings(migrationKey, true)
     }
 
     private fun migrateHysteria2PinSHA256() {

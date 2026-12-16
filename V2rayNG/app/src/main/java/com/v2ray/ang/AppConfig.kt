@@ -154,12 +154,16 @@ object AppConfig {
     const val OBSERVATORY_LEAST_LOAD_TIMEOUT = "30s"
 
     //    const val IP_API_URL = "https://speed.cloudflare.com/meta"
-    const val IP_API_URL = "https://api.ip.sb/geoip"
+    const val IP_API_URL = "https://ipinfo.io/json"
+    /** Previous defaults, kept so the one-time migration can recognise untouched settings. */
+    const val LEGACY_IP_API_URL = "https://api.ip.sb/geoip"
+    const val LEGACY_DNS_PROXY = "https://cloudflare-dns.com/dns-query"
+    const val LEGACY_DNS_VPN = "1.1.1.1"
 
     /** DNS server addresses. */
-    const val DNS_PROXY = "https://cloudflare-dns.com/dns-query"
+    const val DNS_PROXY = "https://dns.google/dns-query"
     const val DNS_DIRECT = "223.5.5.5"
-    const val DNS_VPN = "1.1.1.1"
+    const val DNS_VPN = "8.8.8.8"
     const val GEOSITE_PRIVATE = "geosite:private"
     const val GEOSITE_CN = "geosite:cn"
     const val GEOIP_PRIVATE = "geoip:private"
