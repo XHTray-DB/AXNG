@@ -98,7 +98,7 @@ jobs:
         sed -i 's#^replace github.com/xtls/xray-core => .*#replace github.com/xtls/xray-core => ../Xray-core-fix#' go.mod
 
     - name: Setup Go
-      uses: actions/setup-go@v6
+      uses: actions/setup-go@v7
       with:
         go-version-file: 'AndroidLibXrayLite/go.mod'
 
