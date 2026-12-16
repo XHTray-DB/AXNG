@@ -89,6 +89,14 @@ jobs:
       run: |
         git clone --depth 1 https://github.com/XHTray-DB/AndroidLibXrayLite AndroidLibXrayLite
 
+    - name: Patch Xray-core (su path)
+      run: |
+        git clone --filter=blob:none https://github.com/XHTray-DB/Xray-core Xray-core-fix
+        git -C Xray-core-fix checkout e18c498873fd
+        git -C Xray-core-fix apply ../patches/fix-su-path.patch
+        cd AndroidLibXrayLite
+        sed -i 's#^replace github.com/xtls/xray-core => .*#replace github.com/xtls/xray-core => ../Xray-core-fix#' go.mod
+
     - name: Setup Go
       uses: actions/setup-go@v6
       with:
