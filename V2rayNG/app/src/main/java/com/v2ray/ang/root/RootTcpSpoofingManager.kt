@@ -23,10 +23,19 @@ object RootTcpSpoofingManager {
             )
             return false
         }
+        val socketDir = context.cacheDir
+        if ((!socketDir.isDirectory && !socketDir.mkdirs()) || !socketDir.canWrite()) {
+            LogUtil.e(
+                AppConfig.TAG,
+                "RootTcpSpoofingManager: app-private helper socket directory is not writable at ${socketDir.absolutePath}"
+            )
+            return false
+        }
         val configured = CoreNativeManager.configureTcpSpoofingRootHelper(
             helper.absolutePath,
             true,
             AppConfig.ROOT_FWMARK,
+            socketDir.absolutePath,
         )
         if (!configured) {
             LogUtil.e(AppConfig.TAG, "RootTcpSpoofingManager: failed to enable helper for root mode")

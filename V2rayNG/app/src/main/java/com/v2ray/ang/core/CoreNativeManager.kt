@@ -53,13 +53,13 @@ object CoreNativeManager {
     }
 
     /** Configure the root-only raw-socket broker before starting or after stopping Xray. */
-    fun configureTcpSpoofingRootHelper(helperPath: String, enabled: Boolean, bypassMark: Int): Boolean {
+    fun configureTcpSpoofingRootHelper(helperPath: String, enabled: Boolean, bypassMark: Int, socketDir: String): Boolean {
         if (!initialized.get()) {
             LogUtil.e(AppConfig.TAG, "Root mode: cannot configure TCP-Spoofing helper before core environment initialization")
             return false
         }
         return try {
-            Libv2ray.configureTcpSpoofingRootHelper(helperPath, enabled, bypassMark)
+            Libv2ray.configureTcpSpoofingRootHelper(helperPath, enabled, bypassMark, socketDir)
             true
         } catch (e: Exception) {
             val operation = if (enabled) "enable" else "disable"
@@ -72,7 +72,7 @@ object CoreNativeManager {
     fun stopTcpSpoofingRootHelper(): Boolean {
         return try {
             Libv2ray.stopTcpSpoofingRootHelper()
-            Libv2ray.configureTcpSpoofingRootHelper("", false, 0)
+            Libv2ray.configureTcpSpoofingRootHelper("", false, 0, "")
             true
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Root mode: failed to release TCP-Spoofing raw-socket helper", e)
