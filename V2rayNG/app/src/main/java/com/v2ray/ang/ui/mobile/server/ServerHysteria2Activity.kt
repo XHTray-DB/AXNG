@@ -44,6 +44,7 @@ class ServerHysteria2Activity : BaseServerActivity() {
             onSaveClick = { saveServer(uiState) }
         ) {
             CommonBasicFields(uiState)
+            TargetStrategyField(uiState.targetStrategy) { uiState.targetStrategy = it }
             Hysteria2ProtocolFields(uiState)
 
         }
@@ -146,16 +147,17 @@ class ServerHysteria2Activity : BaseServerActivity() {
             { state.echConfigList = it }
         )
         FormTextField(
+            stringResource(R.string.server_lab_ech_outbound),
+            state.echOutbound,
+            { state.echOutbound = it }
+        )
+        FormTextField(
             stringResource(R.string.server_lab_pinned_ca256),
             state.pinnedCA256,
             { state.pinnedCA256 = it }
         )
 
-        FormTextField(
-            stringResource(R.string.server_lab_final_mask),
-            state.finalMask,
-            { state.finalMask = it }
-        )
+        FinalMaskField(state.finalMask) { state.finalMask = it }
         FormTextField(
             stringResource(R.string.server_lab_core_extra),
             state.coreExtra,

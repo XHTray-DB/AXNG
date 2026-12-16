@@ -252,6 +252,10 @@ object CoreOutboundBuilder {
             }
         }
 
+        if (!profileItem.finalMask.isNullOrBlank()) {
+            outboundBean?.streamSettings?.let { updateOutboundFinalMask(it, profileItem) }
+        }
+
         return outboundBean
     }
 
@@ -266,6 +270,10 @@ object CoreOutboundBuilder {
                 settings.user = profileItem.username.orEmpty()
                 settings.pass = profileItem.password.orEmpty()
             }
+        }
+
+        if (!profileItem.finalMask.isNullOrBlank()) {
+            outboundBean?.streamSettings?.let { updateOutboundFinalMask(it, profileItem) }
         }
 
         return outboundBean
