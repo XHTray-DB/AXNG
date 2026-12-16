@@ -12,7 +12,8 @@ import java.net.ServerSocket
  * reads the endpoint the core announces in its log, and stops it at once.
  */
 object AetherScanRunner {
-    data class Endpoint(val address: String, val port: String)
+    /** [inner] is set when the core announces two hops at once (WARP-in-WARP, MASQUE-in-MASQUE). */
+    data class Endpoint(val address: String, val port: String, val inner: String? = null)
 
     private const val TIMEOUT_SECONDS = 120L
 
@@ -22,6 +23,9 @@ object AetherScanRunner {
         """(?:selected (?:WireGuard endpoint|MASQUE gateway)|using cloudflare edge|cached gateway)\s+""" +
             """(\[[0-9a-fA-F:]+\]|\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})"""
     )
+
+    private const val EP = """(\[[0-9a-fA-F:]+\]|\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})"""
+    private val TWO_HOPS = Regex("""(?:using cloudflare edge|masque-in-masque ready:)\s+$EP\s+\(outer\)\s+and\s+(\S+)\s+\(inner\)""")
 
     /** The endpoint the core picks for [cfg], or null; [onLine] gets each line of its output, on a worker thread. */
     suspend fun scan(context: Context, cfg: JsonObject, onLine: (String) -> Unit): Endpoint? =
@@ -39,6 +43,9 @@ object AetherScanRunner {
             val scanCfg = cfg.deepCopy().apply {
                 addProperty("address", "")
                 addProperty("port", "")
+                // A scan finds the outer hop afresh; the inner one stays only where no scan looks for it (gool).
+                addProperty("wiwOuter", "")
+                if (get("protocol")?.takeIf { it.isJsonPrimitive }?.asString != "gool") addProperty("wiwInner", "")
                 addProperty("tor", "off")
                 addProperty("psiphon", "off")
             }
@@ -69,6 +76,9 @@ object AetherScanRunner {
                         while (true) {
                             val line = reader.readLine() ?: break
                             onLine(line)
+                            TWO_HOPS.find(line)?.let { m ->
+                                return@withContext Endpoint(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+                            }
                             ANNOUNCED.find(line)?.let { m ->
                                 return@withContext Endpoint(m.groupValues[1], m.groupValues[2])
                             }

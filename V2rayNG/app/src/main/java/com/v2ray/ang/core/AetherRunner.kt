@@ -43,31 +43,126 @@ object AetherRunner {
         return !str(JsonUtil.parseString(profile.aetherConfig), "extra").contains("--upstream")
     }
 
+    /** The edge lists built into Psiphon that --psiphon-cdn-sets takes. */
+    val PSIPHON_CDN_SETS = listOf(
+        "cloudflare", "fastly", "cloudfront", "psiphon-akamai", "psiphon-bunny",
+        "vercel", "github", "curated-fronting", "legacy-android-overrides",
+    )
+
+    private val ENDPOINT = Regex("""^(\[[0-9a-fA-F:]+\]|\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$""")
+    private val RANGE = Regex("""^\d{1,5}(-\d{1,5})?$""")
+
+    /** [raw] as the core takes a peer, ip:port or [ipv6]:port; null when it is not one. */
+    fun endpoint(raw: String): String? = raw.trim().takeIf { ENDPOINT.matches(it) }
+
+    private fun on(cfg: JsonObject?, key: String) = str(cfg, key) == "true"
+
     /** Command-line flags (without the binary) for the given form values; [exitPort] makes Aether dial through Xray. */
     fun flags(cfg: JsonObject?, configPath: String? = null, exitPort: Int? = null): List<String> {
         val a = mutableListOf<String>()
         a += listOf("--bind", "127.0.0.1:$SOCKS_PORT")
         val protocol = str(cfg, "protocol", "wg")
+        val tor = str(cfg, "tor", "off")
+        val psiphon = str(cfg, "psiphon", "off")
+        // WireGuard over MASQUE (gool), MASQUE-in-MASQUE and plain MASQUE all carry the tunnel over MASQUE.
+        val overMasque = protocol == "masque" || protocol == "mim" || protocol == "gool"
+        val h2 = overMasque && str(cfg, "transport", "h3") == "h2"
+        val handshakeVia = str(cfg, "handshakeVia").takeIf { overMasque && !h2 && it.isNotEmpty() }
         if (protocol == "gool-classic") a += "--gool-classic" else a += listOf("--protocol", protocol)
         a += listOf("--scan", str(cfg, "scan", "balanced"))
+        // Obfuscation shapes the UDP of WireGuard and HTTP/3; MASQUE over HTTP/2 has none of it.
         val noize = str(cfg, "noize", "auto")
-        if (noize != "auto") a += listOf("--noize", noize)
+        if (noize != "auto" && !h2) a += listOf("--noize", noize)
         a += listOf("--ip", str(cfg, "ip", "v4"))
-        val addr = str(cfg, "address")
-        val port = str(cfg, "port")
-        if (addr.isNotEmpty() && port.isNotEmpty()) a += listOf("--peer", "$addr:$port")
-        when (str(cfg, "tor", "off")) {
+        str(cfg, "dns").takeIf { it.isNotEmpty() }?.let { a += listOf("--dns", it) }
+        str(cfg, "exitLoc").takeIf { it.isNotEmpty() }?.let { a += listOf("--exit-loc", it) }
+
+        if (overMasque) {
+            str(cfg, "masqueSni").takeIf { it.isNotEmpty() }?.let { a += listOf("--masque-sni", it) }
+            if (h2) {
+                a += "--h2"
+                if (on(cfg, "fragment")) {
+                    a += "--fragment"
+                    str(cfg, "fragmentSize").takeIf { RANGE.matches(it) }?.let { a += listOf("--fragment-size", it) }
+                    str(cfg, "fragmentDelay").takeIf { RANGE.matches(it) }?.let { a += listOf("--fragment-delay", it) }
+                }
+            }
+            if (on(cfg, "ech")) {
+                a += listOf("--ech", "auto")
+                a += listOf("--ech-dns", str(cfg, "echDns", AetherKeysRunner.ECH_DNS))
+                a += listOf("--ech-domain", str(cfg, "echDomain", AetherKeysRunner.ECH_DOMAIN))
+            }
+            // What goes ahead of every HTTP/3 handshake; auto is the core's own choice, and HTTP/2 makes none.
+            if (!h2) str(cfg, "opener", "auto").takeIf { it != "auto" }?.let { a += listOf("--opener", it) }
+            handshakeVia?.let { a += listOf("--handshake-via", it) }
+        }
+
+        when (protocol) {
+            "gool" -> {
+                // The outer hop is a MASQUE gateway, the inner one the WireGuard endpoint dialled inside the tunnel.
+                endpoint(str(cfg, "wiwOuter"))?.let { a += listOf("--peer", it) }
+                endpoint(str(cfg, "wiwInner"))?.let { a += listOf("--gool-peer", it) }
+                str(cfg, "nat64").takeIf { it.isNotEmpty() }?.let { a += listOf("--nat64", it) }
+            }
+            "gool-classic", "mim" -> {
+                val hop = if (protocol == "mim") "--mim" else "--wiw"
+                val outer = endpoint(str(cfg, "wiwOuter"))
+                val inner = endpoint(str(cfg, "wiwInner"))
+                outer?.let { a += listOf("$hop-outer", it) }
+                inner?.let { a += listOf("$hop-inner", it) }
+                if (outer == null && inner == null) a += "$hop-scan"
+            }
+            else -> {
+                val addr = str(cfg, "address").let { if (it.contains(':') && !it.startsWith("[")) "[$it]" else it }
+                val port = str(cfg, "port")
+                if (addr.isNotEmpty() && port.isNotEmpty()) a += listOf("--peer", "$addr:$port")
+            }
+        }
+
+        when (tor) {
             "chain" -> a += "--tor"
             "reverse" -> a += "--tor-reverse"
             "only" -> a += "--tor-only"
         }
-        if (str(cfg, "tor", "off") != "off") a += listOf("--tor-bind", "127.0.0.1:$TOR_PORT")
-        when (str(cfg, "psiphon", "off")) {
+        if (tor != "off") {
+            a += listOf("--tor-bind", "127.0.0.1:$TOR_PORT")
+            val bridges = str(cfg, "torBridges", "auto")
+            when (bridges) {
+                "first" -> a += "--tor-bridges"
+                "never" -> a += "--no-tor-bridges"
+                "own" -> str(cfg, "torBridgeLines").lines().map { it.trim() }
+                    .filter { it.isNotEmpty() && !it.startsWith("#") }
+                    .forEach { a += listOf("--tor-bridge", it) }
+            }
+            // Where fetched bridges come from; with the profile's own lines, or none at all, nothing is fetched.
+            if (bridges == "auto" || bridges == "first") {
+                str(cfg, "torRelays", "auto").takeIf { it != "auto" }?.let { a += listOf("--tor-relays", it) }
+            }
+        }
+
+        when (psiphon) {
             "chain" -> a += "--psiphon"
             "reverse" -> a += "--psiphon-reverse"
             "only" -> a += "--psiphon-only"
         }
-        if (str(cfg, "psiphon", "off") != "off") a += listOf("--psiphon-bind", "127.0.0.1:$PSIPHON_PORT")
+        if (psiphon != "off") a += listOf("--psiphon-bind", "127.0.0.1:$PSIPHON_PORT")
+        // The Psiphon that makes the HTTP/3 handshake takes these settings as well, but the exit country.
+        if (psiphon != "off" || handshakeVia != null) {
+            val mode = str(cfg, "psiphonMode", "auto")
+            if (mode != "auto") a += listOf("--psiphon-mode", mode)
+            if (mode != "direct") {
+                val ips = str(cfg, "psiphonCdnIps")
+                if (ips.isNotEmpty()) {
+                    a += listOf("--psiphon-cdn-ips", ips)
+                    str(cfg, "psiphonCdnSni").takeIf { it.isNotEmpty() }?.let { a += listOf("--psiphon-cdn-sni", it) }
+                }
+                val sets = str(cfg, "psiphonCdnSets").split(',').map { it.trim() }.filter { it in PSIPHON_CDN_SETS }
+                if (sets.isNotEmpty()) a += listOf("--psiphon-cdn-sets", sets.joinToString(","))
+            }
+            if (psiphon != "off") {
+                str(cfg, "psiphonRegion").uppercase().takeIf { it.isNotEmpty() }?.let { a += listOf("--psiphon-region", it) }
+            }
+        }
         a += "--quick-reconnect"
         configPath?.let { a += listOf("--config", it) }
         exitPort?.let { a += listOf("--upstream", "socks5://127.0.0.1:$it") }
