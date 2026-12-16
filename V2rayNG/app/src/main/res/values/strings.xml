@@ -623,4 +623,15 @@
     <string name="server_lab_curve_preferences">Curve Preferences</string>
     <string name="server_lab_session_resumption">Enable Session Resumption</string>
     <string name="server_lab_ech_outbound">echOutbound raw JSON, format: { OutboundObject }</string>
+    <string name="core_extra_tcp_keepalive_count">tcpKeepAliveCount</string>
+    <string name="core_extra_tcp_handshake_timeout">tcpHandshakeTimeout (ms)</string>
+    <string name="core_extra_tls_handshake_timeout">tlsHandshakeTimeout (s)</string>
+    <string name="core_extra_fallback">fallback (JSON object)</string>
+    <string name="core_extra_invalid_json">Invalid JSON object</string>
+    <string name="core_extra_he_prioritize_ipv6">happyEyeballs: prioritizeIPv6</string>
+    <string name="core_extra_he_max_concurrent_try">happyEyeballs: maxConcurrentTry</string>
+    <string name="core_extra_he_try_delay_ms">happyEyeballs: tryDelayMs</string>
+    <string name="core_extra_he_interleave">happyEyeballs: interleave</string>
+    <string name="core_extra_he_success_definition">happyEyeballs: successDefinition</string>
+    <string name="core_extra_he_assurance_first_interleave">happyEyeballs: assuranceFirstInterleave</string>
 </resources>

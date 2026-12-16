@@ -78,11 +78,7 @@ class ServerWireguardActivity : BaseServerActivity() {
             state.finalMask,
             { state.finalMask = it }
         )
-        FormTextField(
-            stringResource(R.string.server_lab_core_extra),
-            state.coreExtra,
-            { state.coreExtra = it }
-        )
+        CoreExtraFields(state.coreExtra) { state.coreExtra = it }
 
         FormTextField(
             stringResource(R.string.server_lab_remote_dns),

@@ -363,9 +363,7 @@ class ServerAetherActivity : BaseServerActivity() {
                 FormTextField(
                     stringResource(R.string.server_lab_aether_extra), extra, { extra = it }
                 )
-                FormTextField(
-                    stringResource(R.string.server_lab_core_extra), uiState.coreExtra, { uiState.coreExtra = it }
-                )
+                CoreExtraFields(uiState.coreExtra) { uiState.coreExtra = it }
             }
 
             Button(
