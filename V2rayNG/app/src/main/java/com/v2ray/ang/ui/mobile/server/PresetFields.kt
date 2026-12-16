@@ -11,6 +11,7 @@ private val DIAL_MODE_PRESETS = listOf(
     "oob.0,0",
     "ttl.10",
     "Decoy222.auto.chatgpt.com",
+    "TCP-Spoofing.auth.vercel.com",
 )
 
 private val NOISE_ITEMS = List(24) { """{"rand":"1200-1230","delay":"10"}""" }.joinToString(",")
@@ -37,7 +38,10 @@ internal fun DialModeField(
     FormDropdownField(
         label, value, DIAL_MODE_PRESETS, onValueChange,
         editable = true,
-        supportingText = value.ifBlank { "default" }
+        supportingText = when {
+            value.startsWith("TCP-Spoofing") -> "TCP-Spoofing needs root mode (raw socket), IPv4 only"
+            else -> value.ifBlank { "default" }
+        }
     )
 }
 
