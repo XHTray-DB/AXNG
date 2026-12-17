@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -27,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import javax.net.ssl.SSLSocket
@@ -75,7 +77,7 @@ private fun probe(ip: String, port: Int, sni: String): Long? = runCatching {
 }.getOrNull()
 
 @Composable
-fun CdnScannerDialog(port: Int, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun CdnScannerDialog(port: Int, onApply: (String) -> Unit, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var cdn by remember { mutableStateOf("Cloudflare") }
@@ -85,6 +87,32 @@ fun CdnScannerDialog(port: Int, onPick: (String) -> Unit, onDismiss: () -> Unit)
     var done by remember { mutableIntStateOf(0) }
     var total by remember { mutableIntStateOf(0) }
     val results = remember { mutableStateListOf<Pair<String, Long>>() }
+
+    var domain by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+
+    fun resolve() {
+        job?.cancel()
+        scanning = false
+        results.clear()
+        done = 0
+        total = 0
+        val host = domain.trim().removePrefix("https://").substringBefore('/')
+        if (host.isEmpty()) return
+        job = scope.launch {
+            status = "Resolving..."
+            val ips = withContext(Dispatchers.IO) {
+                runCatching { InetAddress.getAllByName(host).mapNotNull { it.hostAddress } }.getOrDefault(emptyList())
+            }
+            total = ips.size
+            for (ip in ips) {
+                val ms = withContext(Dispatchers.IO) { probe(ip, port, host) }
+                done++
+                results.add(ip to (ms ?: -1L))
+            }
+            status = if (ips.isEmpty()) "Not found" else "Tap an IP to use it"
+        }
+    }
 
     fun stop() {
         job?.cancel()
@@ -96,6 +124,7 @@ fun CdnScannerDialog(port: Int, onPick: (String) -> Unit, onDismiss: () -> Unit)
         done = 0
         total = 0
         scanning = true
+        status = "Scanning..."
         job = scope.launch {
             val ips = withContext(Dispatchers.IO) {
                 randomIps(context.assets.open("cdn/$cdn.txt").bufferedReader().readLines(), 500)
@@ -117,6 +146,20 @@ fun CdnScannerDialog(port: Int, onPick: (String) -> Unit, onDismiss: () -> Unit)
                     }
                 }.awaitAll()
             }
+            // The first pass is a single noisy sample: re-test the leaders and rank them
+            // by success count, then by average time.
+            status = "Re-testing the best..."
+            val ranked = results.take(20).map { (ip, _) ->
+                async {
+                    val times = withContext(Dispatchers.IO) { List(4) { probe(ip, port, host) }.filterNotNull() }
+                    Triple(ip, times.size, if (times.isEmpty()) -1L else times.sum() / times.size)
+                }
+            }.awaitAll().filter { it.second > 0 }.sortedWith(compareBy({ -it.second }, { it.third }))
+            results.clear()
+            results.addAll(ranked.map { it.first to it.third })
+            val best = ranked.firstOrNull()?.first
+            if (best != null) onApply(best)
+            status = if (best != null) "Best applied: $best" else "No working IP"
             scanning = false
         }
     }
@@ -126,6 +169,10 @@ fun CdnScannerDialog(port: Int, onPick: (String) -> Unit, onDismiss: () -> Unit)
         title = { Text("CDN Scanner") },
         text = {
             Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(domain, { domain = it }, Modifier.weight(1f), label = { Text("Domain → IP") }, singleLine = true)
+                    TextButton(enabled = !scanning, onClick = { resolve() }) { Text("Get IP") }
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     cdnSni.keys.forEach { name ->
                         TextButton(enabled = !scanning, onClick = { cdn = name; sni = cdnSni.getValue(name) }) {
@@ -134,11 +181,11 @@ fun CdnScannerDialog(port: Int, onPick: (String) -> Unit, onDismiss: () -> Unit)
                     }
                 }
                 OutlinedTextField(sni, { sni = it }, label = { Text("SNI") }, singleLine = true, enabled = !scanning)
-                Text("$done / $total  —  ${results.size} OK", Modifier.padding(vertical = 8.dp))
+                Text("$done / $total  —  $status", Modifier.padding(vertical = 8.dp))
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
                     items(results) { (ip, ms) ->
                         Text(
-                            "$ip    $ms ms",
+                            if (ms < 0) "$ip    failed" else "$ip    $ms ms",
                             Modifier.fillMaxWidth().clickable { stop(); onPick(ip) }.padding(vertical = 10.dp)
                         )
                     }

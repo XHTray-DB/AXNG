@@ -135,6 +135,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
             if (showScanner) {
                 CdnScannerDialog(
                     port = state.port.toIntOrNull() ?: 443,
+                    onApply = { state.address = it },
                     onPick = { state.address = it; showScanner = false },
                     onDismiss = { showScanner = false }
                 )
