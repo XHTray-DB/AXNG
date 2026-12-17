@@ -2,6 +2,10 @@ package com.v2ray.ang.ui.mobile.server
 
 import android.os.Bundle
 import android.view.WindowManager.LayoutParams
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -116,12 +120,25 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                 onValueChange = { state.remarks = it },
                 isError = state.isRemarksError
             )
-            FormTextField(
-                label = stringResource(R.string.server_lab_address),
-                value = state.address,
-                onValueChange = { state.address = it },
-                isError = state.isAddressError
-            )
+            var showScanner by rememberSaveable { mutableStateOf(false) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    FormTextField(
+                        label = stringResource(R.string.server_lab_address),
+                        value = state.address,
+                        onValueChange = { state.address = it },
+                        isError = state.isAddressError
+                    )
+                }
+                TextButton(onClick = { showScanner = true }) { Text("CDN Scanner") }
+            }
+            if (showScanner) {
+                CdnScannerDialog(
+                    port = state.port.toIntOrNull() ?: 443,
+                    onPick = { state.address = it; showScanner = false },
+                    onDismiss = { showScanner = false }
+                )
+            }
             FormTextField(
                 label = stringResource(R.string.server_lab_port),
                 value = state.port,
