@@ -9,7 +9,7 @@ import com.v2ray.ang.ui.mobile.compose.FormDropdownField
 private val DIAL_MODE_PRESETS = listOf(
     "oob.0",
     "oob.0,0",
-    "ttl.10",
+    "ttl.auto",
     "Decoy222.auto.chatgpt.com",
     "TCP-Spoofing.auth.vercel.com",
 )
