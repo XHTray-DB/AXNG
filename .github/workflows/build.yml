@@ -41,6 +41,48 @@ jobs:
           --install "ndk;$NDK_VERSION"
         echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> $GITHUB_ENV
 
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Restore Aether Rust cache
+      id: cache-aether-restore
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          aether/aether/target
+        key: aether-rust-${{ runner.os }}-${{ env.NDK_VERSION }}-${{ hashFiles('aether/aether/Cargo.lock') }}-${{ hashFiles('compile-aether.sh') }}
+
+    - name: Setup Go for Aether helpers
+      uses: actions/setup-go@v6
+      with:
+        go-version: stable
+
+    - name: Build Aether engine and transport helpers
+      run: |
+        bash compile-aether.sh
+        bash compile-psiphon.sh
+        bash compile-pt.sh
+        APP_LIBS="$GITHUB_WORKSPACE/V2rayNG/app/libs"
+        for ABI in armeabi-v7a arm64-v8a x86_64; do
+          mkdir -p "$APP_LIBS/$ABI"
+          cp "libs-aether/$ABI/libaether.so" "$APP_LIBS/$ABI/libaxng-tunnel.so"
+          cp "libs-psiphon/$ABI/libpsiphon-tunnel-core.so" "$APP_LIBS/$ABI/"
+          cp "libs-pt/$ABI/liblyrebird.so" "$APP_LIBS/$ABI/"
+          chmod 755 "$APP_LIBS/$ABI/libaxng-tunnel.so" "$APP_LIBS/$ABI/libpsiphon-tunnel-core.so" "$APP_LIBS/$ABI/liblyrebird.so"
+        done
+
+    - name: Save Aether Rust cache
+      if: steps.cache-aether-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          aether/aether/target
+        key: aether-rust-${{ runner.os }}-${{ env.NDK_VERSION }}-${{ hashFiles('aether/aether/Cargo.lock') }}-${{ hashFiles('compile-aether.sh') }}
+
     - name: Restore cached libhevtun
       id: cache-libhevtun-restore
       uses: actions/cache/restore@v6
@@ -64,26 +106,13 @@ jobs:
       run: |
         cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
 
-    - name: Fetch Aether (Android arm64 release)
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        mkdir -p aether-dl && cd aether-dl
-        gh release download -R CluvexStudio/Aether -p 'aether-android-*.tar.gz'
-        ls -la
-        F=$(ls | grep -Ei 'arm64|aarch64' | head -1)
-        [ -n "$F" ] || { echo "no android arm64 asset found"; exit 1; }
-        tar -xzf "$F"
-        BIN=$(find . -type f -name aether | head -1)
-        [ -n "$BIN" ] || { echo "aether binary not found in archive"; exit 1; }
-        mkdir -p ../V2rayNG/app/libs/arm64-v8a
-        cp "$BIN" ../V2rayNG/app/libs/arm64-v8a/libaether.so
-        chmod +x ../V2rayNG/app/libs/arm64-v8a/libaether.so
-
     # Routing names geosite:/geoip: lists and the core refuses to start without the files; *.dat is
     # git-ignored, so the build fetches them into the app assets (the app copies them on first start).
     - name: Fetch the geo files
       run: bash fetch-geo.sh
+
+    - name: Fetch and verify the signed Psiphon seed list
+      run: bash fetch-psiphon-servers.sh
 
     - name: Clone my AndroidLibXrayLite fork
       run: |
@@ -153,6 +182,7 @@ jobs:
       id: android_keystore
       env:
         KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
+        RELEASE_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' }}
       run: |
         if [[ -n "$KEYSTORE_BASE64" ]]; then
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
@@ -160,6 +190,10 @@ jobs:
           echo "KEY_ALIAS=${{ secrets.APP_KEYSTORE_ALIAS }}" >> $GITHUB_ENV
           echo "KEY_PASS=${{ secrets.APP_KEY_PASSWORD }}" >> $GITHUB_ENV
         else
+          if [[ "$RELEASE_REQUESTED" == "true" ]]; then
+            echo "::error::APP_KEYSTORE_BASE64 is required for a public release"
+            exit 1
+          fi
           echo "::warning::No keystore secret: signing with a throwaway key (cannot update older builds)"
           keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -storepass axngtest -keypass axngtest -alias axng -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AXNG"
           echo "KS_PASS=axngtest" >> $GITHUB_ENV
@@ -173,8 +207,37 @@ jobs:
         cd ${{ github.workspace }}/V2rayNG
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
+        ./gradlew test -PNDK_VERSION="$NDK_VERSION"
         ./gradlew licensePlaystoreReleaseReport -PNDK_VERSION="$NDK_VERSION"
         ./gradlew assembleRelease -PNDK_VERSION="$NDK_VERSION" -Pandroid.injected.signing.store.file=${{ steps.android_keystore.outputs.filePath }} -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias="$KEY_ALIAS" -Pandroid.injected.signing.key.password="$KEY_PASS"
+
+    - name: Verify packaged tunnel ABIs and helpers
+      run: |
+        set -euo pipefail
+        declare -A SEEN_ABIS=()
+        APK_COUNT=0
+        for APK in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*.apk; do
+          [ -f "$APK" ] || continue
+          APK_COUNT=$((APK_COUNT + 1))
+          echo "Checking $(basename "$APK")"
+          CONTENTS="$(unzip -Z1 "$APK")"
+          for ABI in armeabi-v7a arm64-v8a x86_64 x86; do
+            if grep -q "^lib/$ABI/.*\\.so$" <<< "$CONTENTS"; then
+              SEEN_ABIS[$ABI]=1
+              if [[ "$ABI" == "x86" ]]; then
+                ! grep -q '^lib/x86/libaxng-tunnel.so$' <<< "$CONTENTS"
+                continue
+              fi
+              grep -q "^lib/$ABI/libaxng-tunnel.so$" <<< "$CONTENTS"
+              grep -q "^lib/$ABI/libpsiphon-tunnel-core.so$" <<< "$CONTENTS"
+              grep -q "^lib/$ABI/liblyrebird.so$" <<< "$CONTENTS"
+            fi
+          done
+        done
+        [[ "$APK_COUNT" -gt 0 ]]
+        for ABI in armeabi-v7a arm64-v8a x86_64 x86; do
+          [[ -n "${SEEN_ABIS[$ABI]:-}" ]]
+        done
     
     - name: Upload arm64-v8a APK
       uses: actions/upload-artifact@v7
@@ -195,7 +258,14 @@ jobs:
       if: ${{  success() }}
       with:
         name: x86-apk
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*x86*.apk
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*_x86.apk
+
+    - name: Upload x86_64 APK
+      uses: actions/upload-artifact@v7
+      if: ${{ success() }}
+      with:
+        name: x86_64
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*_x86_64.apk
 
     - name: Upload universal APK
       uses: actions/upload-artifact@v7
@@ -212,14 +282,25 @@ jobs:
       contents: write # upload-release-action uploads the APKs, their signatures and the public key to the release
 
     steps:
+      - name: Check release signing key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$GPG_PRIVATE_KEY" ]]; then
+            echo "::error::GPG_PRIVATE_KEY is required for a public release"
+            exit 1
+          fi
+
       - name: Download APK artifacts
         uses: actions/download-artifact@v8
         with:
           path: release
 
       - name: Sign APK files
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
         run: |
-          printf '%s' "${{ secrets.GPG_PRIVATE_KEY }}" | gpg --batch --import
+          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
           KEY=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
           mkdir -p release-files
 
@@ -228,7 +309,7 @@ jobs:
             gpg --batch --yes --local-user "$KEY" --detach-sign --output "release-files/$(basename "$apk").sig" "$apk"
           done
 
-          gpg --armor --export "$KEY" > release-files/v2rayN-public-key.asc
+          gpg --armor --export "$KEY" > release-files/AXNG-public-key.asc
 
       - name: Upload APKs, signatures and public key to release
         uses: svenstaro/upload-release-action@v2

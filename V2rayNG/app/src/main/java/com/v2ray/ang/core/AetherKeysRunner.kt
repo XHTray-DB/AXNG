@@ -56,7 +56,7 @@ object AetherKeysRunner {
 
     /** The command line as the page shows it. */
     fun command(args: List<String>): String =
-        "aether " + args.joinToString(" ") { if (it.isEmpty() || it.any(Char::isWhitespace)) "\"$it\"" else it }
+        "axng-tunnel " + args.joinToString(" ") { if (it.isEmpty() || it.any(Char::isWhitespace)) "\"$it\"" else it }
 
     /** The arguments of a command line written by hand: split on spaces, quotes keep words whole; a leading "aether" goes. */
     fun parseCommand(text: String): List<String> {
@@ -72,7 +72,10 @@ object AetherKeysRunner {
             }
         }
         if (has) words += cur.toString()
-        return if (words.firstOrNull() == "aether") words.drop(1) else words
+        return when (words.firstOrNull()) {
+            "aether", "axng-tunnel" -> words.drop(1)
+            else -> words
+        }
     }
 
     /** The keys in use, one line each. */
@@ -91,9 +94,13 @@ object AetherKeysRunner {
     /** Runs the core on [args]; true when new keys replaced the old ones. [onLine] gets each line of its output, on a worker thread. */
     suspend fun run(context: Context, args: List<String>, onLine: (String) -> Unit): Boolean =
         withContext(Dispatchers.IO) {
+            AetherProcessEnvironment.platformError()?.let {
+                onLine(it)
+                return@withContext false
+            }
             val bin = File(context.applicationInfo.nativeLibraryDir, AetherRunner.LIB_NAME)
-            if (!bin.exists()) {
-                onLine("Aether binary (${AetherRunner.LIB_NAME}) is not bundled for this device ABI")
+            if (!bin.canExecute()) {
+                onLine("Tunnel engine (${AetherRunner.LIB_NAME}) is not executable for this device ABI")
                 return@withContext false
             }
             val work = File(context.filesDir, "aether-renewal")
@@ -101,8 +108,7 @@ object AetherKeysRunner {
             work.mkdirs()
             try {
                 val pb = ProcessBuilder(listOf(bin.absolutePath) + args).directory(work).redirectErrorStream(true)
-                pb.environment()["HOME"] = work.absolutePath
-                pb.environment()["AETHER_LOG_LEVEL"] = "info"
+                AetherProcessEnvironment.configure(context, pb, work)
                 val p = pb.start()
                 try { p.outputStream.close() } catch (_: Exception) {}
                 val reader = Thread {

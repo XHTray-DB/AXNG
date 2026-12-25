@@ -16,6 +16,8 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.AppConfig.LOOPBACK
 import com.v2ray.ang.BuildConfig
 import java.io.IOException
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
 import java.net.URLDecoder
@@ -176,7 +178,19 @@ object Utils {
      * @return True if the string is a pure IP address, false otherwise.
      */
     fun isPureIpAddress(value: String): Boolean {
-        return isIpv4Address(value) || isIpv6Address(value)
+        if (':' in value) {
+            if (!value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' }) return false
+            return try {
+                InetAddress.getByName(value) is Inet6Address
+            } catch (_: Exception) {
+                false
+            }
+        }
+        val octets = value.split('.')
+        return octets.size == 4 && octets.all { octet ->
+            octet.length in 1..3 && octet.all { it in '0'..'9' } &&
+                octet.toIntOrNull()?.let { it in 0..255 } == true
+        }
     }
 
     /**

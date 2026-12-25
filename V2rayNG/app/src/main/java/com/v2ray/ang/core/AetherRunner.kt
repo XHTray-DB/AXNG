@@ -6,9 +6,10 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
+import com.v2ray.ang.util.Utils
 import java.io.File
 
-/** Runs the bundled Aether binary (libaether.so) and exposes its local SOCKS5 proxy to the core. */
+/** Runs the bundled tunnel engine and exposes its local SOCKS5 proxy to the core. */
 object AetherRunner {
     const val SOCKS_PORT = AppConfig.AETHER_PORT
     const val TOR_PORT = SOCKS_PORT + 1
@@ -16,8 +17,9 @@ object AetherRunner {
 
     /** Local SOCKS port of Xray that Aether dials out through (the exit-node), see [usesExitNode]. */
     const val EXIT_PORT = SOCKS_PORT + 3
-    const val LIB_NAME = "libaether.so"
-    private const val TAG = "Aether"
+    const val LIB_NAME = "libaxng-tunnel.so"
+    private const val TAG = "AXNGTunnel"
+    private const val BUNDLED_SERVER_ENTRIES = "@bundled-signed-server-list@"
 
     @Volatile
     private var process: Process? = null
@@ -52,13 +54,24 @@ object AetherRunner {
     private val ENDPOINT = Regex("""^(\[[0-9a-fA-F:]+\]|\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$""")
     private val RANGE = Regex("""^\d{1,5}(-\d{1,5})?$""")
 
-    /** [raw] as the core takes a peer, ip:port or [ipv6]:port; null when it is not one. */
-    fun endpoint(raw: String): String? = raw.trim().takeIf { ENDPOINT.matches(it) }
+    /** [raw] as the core takes a numeric peer, ip:port or [ipv6]:port; null when invalid. */
+    fun endpoint(raw: String): String? {
+        val value = raw.trim()
+        val match = ENDPOINT.matchEntire(value) ?: return null
+        val host = match.groupValues[1].removePrefix("[").removeSuffix("]")
+        val port = match.groupValues[2].toIntOrNull() ?: return null
+        return value.takeIf { Utils.isPureIpAddress(host) && port in 1..65535 }
+    }
 
     private fun on(cfg: JsonObject?, key: String) = str(cfg, key) == "true"
 
     /** Command-line flags (without the binary) for the given form values; [exitPort] makes Aether dial through Xray. */
-    fun flags(cfg: JsonObject?, configPath: String? = null, exitPort: Int? = null): List<String> {
+    fun flags(
+        cfg: JsonObject?,
+        configPath: String? = null,
+        exitPort: Int? = null,
+        includeExtra: Boolean = true,
+    ): List<String> {
         val a = mutableListOf<String>()
         a += listOf("--bind", "127.0.0.1:$SOCKS_PORT")
         val protocol = str(cfg, "protocol", "wg")
@@ -116,7 +129,9 @@ object AetherRunner {
             else -> {
                 val addr = str(cfg, "address").let { if (it.contains(':') && !it.startsWith("[")) "[$it]" else it }
                 val port = str(cfg, "port")
-                if (addr.isNotEmpty() && port.isNotEmpty()) a += listOf("--peer", "$addr:$port")
+                if (addr.isNotEmpty() && port.isNotEmpty()) {
+                    endpoint("$addr:$port")?.let { a += listOf("--peer", it) }
+                }
             }
         }
 
@@ -163,30 +178,48 @@ object AetherRunner {
             if (psiphon != "off") {
                 str(cfg, "psiphonRegion").uppercase().takeIf { it.isNotEmpty() }?.let { a += listOf("--psiphon-region", it) }
             }
+            a += listOf("--psiphon-server-entries", BUNDLED_SERVER_ENTRIES)
         }
         a += "--quick-reconnect"
         configPath?.let { a += listOf("--config", it) }
         exitPort?.let { a += listOf("--upstream", "socks5://127.0.0.1:$it") }
-        str(cfg, "extra").split(Regex("\\s+")).filter { it.isNotEmpty() }.let { a += it }
+        if (includeExtra) {
+            str(cfg, "extra").split(Regex("\\s+")).filter { it.isNotEmpty() }.let { a += it }
+        }
         return a
     }
 
     @Synchronized
     fun start(context: Context, profile: ProfileItem) {
         stop()
+        AetherProcessEnvironment.platformError()?.let { error(it) }
         val bin = File(context.applicationInfo.nativeLibraryDir, LIB_NAME)
-        if (!bin.exists()) error("Aether binary ($LIB_NAME) is not bundled for this device ABI")
+        if (!bin.canExecute()) error("Tunnel engine ($LIB_NAME) is not executable for this device ABI")
         val cfg = JsonUtil.parseString(profile.aetherConfig)
-        val cmd = mutableListOf(bin.absolutePath)
-        cmd += flags(
+        val args = flags(
             cfg,
             File(context.filesDir, "aether.toml").absolutePath,
             EXIT_PORT.takeIf { usesExitNode(profile) },
-        )
+        ).toMutableList()
+        if (args.any { it.startsWith("--psiphon") }) {
+            val helper = File(context.applicationInfo.nativeLibraryDir, AetherProcessEnvironment.PSIPHON_BINARY)
+            if (!helper.canExecute()) error("Psiphon helper is unavailable for this CPU architecture")
+            val option = args.indexOf("--psiphon-server-entries")
+            if (option >= 0 && option + 1 < args.size) {
+                val seedList = PsiphonServerList.entriesFile(context, context.filesDir)
+                if (seedList != null) args[option + 1] = seedList.absolutePath
+                else args.removeAt(option + 1).also { args.removeAt(option) }
+            }
+        }
+        if (args.any { it.startsWith("--tor") }) {
+            val helper = File(context.applicationInfo.nativeLibraryDir, AetherProcessEnvironment.TOR_TRANSPORT_BINARY)
+            if (!helper.canExecute()) error("Tor transport helper is unavailable for this CPU architecture")
+        }
+        val cmd = mutableListOf(bin.absolutePath)
+        cmd += args
         LogUtil.i(TAG, cmd.joinToString(" "))
         val pb = ProcessBuilder(cmd).directory(context.filesDir).redirectErrorStream(true)
-        pb.environment()["HOME"] = context.filesDir.absolutePath
-        pb.environment()["AETHER_LOG_LEVEL"] = "info"
+        AetherProcessEnvironment.configure(context, pb)
         val p = pb.start()
         try { p.outputStream.close() } catch (_: Exception) {}
         process = p

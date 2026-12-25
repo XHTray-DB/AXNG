@@ -609,15 +609,15 @@
     <string name="server_lab_dial_mode_preset" translatable="false">dialMode presets</string>
     <string name="server_lab_core_extra">Core extra JSON: { "sockopt": {dialMode, tcpKeepAliveCount, tcpHandshakeTimeout, fallback, happyEyeballs}, "tlsHandshakeTimeout": N }</string>
     <string name="title_pref_core_global_extra">Core global extra JSON: { "dns": {...}, "freedomClose": {...} }</string>
-    <string name="menu_item_import_config_manually_aether">Add Aether config manually</string>
+    <string name="menu_item_import_config_manually_aether">Add tunnel config manually</string>
     <string name="server_lab_aether_protocol">Protocol</string>
     <string name="server_lab_aether_scan">Scan mode</string>
     <string name="server_lab_aether_noize">Obfuscation</string>
     <string name="server_lab_aether_ip">IP version</string>
     <string name="server_lab_aether_tor">Tor</string>
     <string name="server_lab_aether_psiphon">Psiphon</string>
-    <string name="server_lab_aether_extra">Extra Aether flags</string>
-    <string name="server_lab_aether_command">Aether command</string>
+    <string name="server_lab_aether_extra">Extra tunnel flags</string>
+    <string name="server_lab_aether_command">Tunnel command</string>
     <string name="server_lab_target_strategy">targetStrategy</string>
     <string name="server_lab_cipher_suites">Cipher Suites</string>
     <string name="server_lab_curve_preferences">Curve Preferences</string>

@@ -150,7 +150,7 @@ class ServerAetherActivity : BaseServerActivity() {
         }
 
         ServerEditorScaffold(
-            title = "AETHER",
+            title = "AXNG Tunnel",
             onSaveClick = {
                 uiState.aetherConfig = toJson().toString()
                 uiState.address = "127.0.0.1"
@@ -400,7 +400,7 @@ class ServerAetherActivity : BaseServerActivity() {
             ) { Text(if (scanning) "Scanning\u2026" else "Scan for an endpoint") }
             FormTextField(
                 stringResource(R.string.server_lab_aether_command),
-                "aether " + AetherRunner.flags(toJson()).joinToString(" "),
+                "axng-tunnel " + AetherRunner.flags(toJson()).joinToString(" "),
                 { }
             )
             Row(

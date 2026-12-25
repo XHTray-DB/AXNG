@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SpeedtestManager
+import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -76,13 +77,11 @@ fun MainHome(
     LaunchedEffect(isRunning, selectedGuid) {
         exitInfo = null
         if (isRunning) {
-            repeat(4) {
-                if (exitInfo == null) {
-                    delay(3000)
-                    exitInfo = withContext(Dispatchers.IO) {
-                        runCatching { SpeedtestManager.getRemoteIPInfo() }.getOrNull()
-                    }
+            while (true) {
+                exitInfo = withContext(Dispatchers.IO) {
+                    runCatching { SpeedtestManager.getRemoteIPInfo() }.getOrNull()
                 }
+                delay(10_000)
             }
         }
     }
@@ -95,8 +94,7 @@ fun MainHome(
         }
     }
     val serverName = profile?.remarks.orEmpty().ifEmpty { "No server selected" }
-    val host = profile?.server.orEmpty()
-    val ipText = if (isRunning) exitInfo?.ipAddress ?: host else host
+    val ipText = exitIpForDisplay(isRunning, exitInfo?.ipAddress)
     val cardShape = RoundedCornerShape(24.dp)
 
     Column(
@@ -205,7 +203,7 @@ fun MainHome(
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("IP Address", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    Text("Exit IP", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     Text(
                         text = ipText.ifEmpty { "—" },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -217,6 +215,10 @@ fun MainHome(
         }
     }
 }
+
+/** Show only a live, syntactically valid proxy exit IP; never substitute the selected server address. */
+internal fun exitIpForDisplay(isRunning: Boolean, candidate: String?): String =
+    if (isRunning) candidate?.trim()?.takeIf(Utils::isPureIpAddress).orEmpty() else ""
 
 /** Regional-indicator flag emoji for a two-letter country code, or an empty string. */
 private fun countryFlag(code: String?): String {
