@@ -78,6 +78,7 @@ object AetherRunner {
         str(cfg, "exitLoc").takeIf { it.isNotEmpty() }?.let { a += listOf("--exit-loc", it) }
 
         if (overMasque) {
+            a += AetherTls.arguments(str(cfg, "fingerprint"))
             str(cfg, "masqueSni").takeIf { it.isNotEmpty() }?.let { a += listOf("--masque-sni", it) }
             if (h2) {
                 a += "--h2"

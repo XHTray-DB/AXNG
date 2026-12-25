@@ -33,6 +33,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.AetherKeysRunner
 import com.v2ray.ang.core.AetherRunner
+import com.v2ray.ang.core.AetherTls
 import com.v2ray.ang.core.AetherScanRunner
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.handler.SettingsManager
@@ -59,6 +60,7 @@ class ServerAetherActivity : BaseServerActivity() {
 
         var protocol by rememberSaveable { mutableStateOf(v("protocol", "wg")) }
         var transport by rememberSaveable { mutableStateOf(v("transport", "h3")) }
+        var fingerprint by rememberSaveable { mutableStateOf(v("fingerprint")) }
         var masqueSni by rememberSaveable { mutableStateOf(v("masqueSni")) }
         var fragment by rememberSaveable { mutableStateOf(v("fragment") == "true") }
         var fragmentSize by rememberSaveable { mutableStateOf(v("fragmentSize")) }
@@ -115,6 +117,7 @@ class ServerAetherActivity : BaseServerActivity() {
             addProperty("protocol", protocol)
             addProperty("transport", transport)
             addProperty("masqueSni", masqueSni.trim())
+            addProperty("fingerprint", fingerprint)
             addProperty("fragment", fragment)
             addProperty("fragmentSize", fragmentSize.trim())
             addProperty("fragmentDelay", fragmentDelay.trim())
@@ -173,6 +176,7 @@ class ServerAetherActivity : BaseServerActivity() {
 
             if (overMasque) {
                 ChoiceField("Transport", transport, TRANSPORTS) { transport = it }
+                ChoiceField("TLS fingerprint (MASQUE)", fingerprint, AetherTls.CHOICES) { fingerprint = it }
                 FormTextField(
                     "MASQUE server name (SNI)", masqueSni, { masqueSni = it },
                     placeholder = "auto",
