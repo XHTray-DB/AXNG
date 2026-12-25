@@ -25,6 +25,10 @@ class AetherScanRunnerTest {
             AetherScanRunner.Endpoint("1.1.1.1", "443", "[2606:4700::1]:8443"),
             AetherScanRunner.parseEndpointLine("[+] masque-in-masque ready: 1.1.1.1:443 (outer) and [2606:4700::1]:8443 (inner)"),
         )
+        assertEquals(
+            AetherScanRunner.Endpoint("2606:4700:100::1", "443", "[2606:4700::1]:8443"),
+            AetherScanRunner.parseEndpointLine("[+] using cloudflare edge [2606:4700:100::1]:443 (outer) and [2606:4700::1]:8443 (inner)"),
+        )
     }
 
     @Test

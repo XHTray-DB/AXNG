@@ -381,7 +381,8 @@ class ServerAetherActivity : BaseServerActivity() {
                             runOnUiThread { addLog(line) }
                         }
                         if (found != null) {
-                            val outer = "${found.address}:${found.port}"
+                            val outerHost = if (':' in found.address) "[${found.address}]" else found.address
+                            val outer = "$outerHost:${found.port}"
                             if (twoHops) {
                                 wiwOuter = outer
                                 found.inner?.let { wiwInner = it }

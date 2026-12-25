@@ -59,12 +59,16 @@ object AetherScanRunner {
         TWO_HOPS.find(line)?.let { m ->
             val outer = m.groupValues[1] to m.groupValues[2]
             val inner = parsePeer(m.groupValues[3]) ?: return null
-            if (isValidPeer(outer.first, outer.second)) return Endpoint(outer.first, outer.second, "${inner.first}:${inner.second}")
+            if (isValidPeer(outer.first, outer.second)) {
+                return Endpoint(outer.first.removeSurrounding("[", "]"), outer.second, "${inner.first}:${inner.second}")
+            }
             return null
         }
         if (protocol?.let { it in TWO_HOP_PROTOCOLS } == true) return null
         ANNOUNCED.find(line)?.let { m ->
-            if (isValidPeer(m.groupValues[1], m.groupValues[2])) return Endpoint(m.groupValues[1], m.groupValues[2])
+            if (isValidPeer(m.groupValues[1], m.groupValues[2])) {
+                return Endpoint(m.groupValues[1].removeSurrounding("[", "]"), m.groupValues[2])
+            }
         }
         return null
     }
