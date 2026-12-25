@@ -3,7 +3,18 @@ name: Build APK
 on:
   workflow_dispatch:
     inputs:
+      publish_release:
+        description: Set true only after explicit approval of the reviewed stable release payload
+        required: true
+        type: boolean
+        default: false
+      source_commit:
+        description: Exact reviewed app-source commit
+        required: true
+        type: string
+        default: 3bbc94c2e9d2e4b2fc758fdfc83af8f2b87db2ed
       release_tag:
+        description: Must be v2.4.7 for this reviewed build
         required: false
         type: string
   push:
@@ -23,6 +34,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v7
       with:
+        ref: ${{ github.event_name == 'workflow_dispatch' && inputs.source_commit != '' && inputs.source_commit || github.sha }}
         submodules: 'recursive'
         fetch-depth: '0'
         persist-credentials: false
@@ -178,13 +190,47 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
 
+    - name: Check release signing secret presence only
+      if: github.event_name == 'workflow_dispatch'
+      env:
+        APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
+        APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
+        APP_KEYSTORE_ALIAS: ${{ secrets.APP_KEYSTORE_ALIAS }}
+        APP_KEY_PASSWORD: ${{ secrets.APP_KEY_PASSWORD }}
+        GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        PUBLISH_RELEASE: ${{ inputs.publish_release }}
+        RELEASE_TAG: ${{ inputs.release_tag }}
+        SOURCE_COMMIT: ${{ inputs.source_commit }}
+      run: |
+        missing=0
+        for name in APP_KEYSTORE_BASE64 APP_KEYSTORE_PASSWORD APP_KEYSTORE_ALIAS APP_KEY_PASSWORD GPG_PRIVATE_KEY; do
+          if [[ -n "${!name}" ]]; then
+            printf '%s: present\n' "$name"
+          else
+            printf '%s: missing\n' "$name"
+            missing=1
+          fi
+        done
+        if [[ "$PUBLISH_RELEASE" == "true" ]]; then
+          [[ "$GITHUB_REF" == "refs/heads/task/aether-pattng-core" ]] || { echo 'Release is restricted to task/aether-pattng-core'; exit 1; }
+          [[ "$RELEASE_TAG" == "v2.4.7" ]] || { echo 'Release tag must be v2.4.7'; exit 1; }
+          [[ "$SOURCE_COMMIT" == "3bbc94c2e9d2e4b2fc758fdfc83af8f2b87db2ed" ]] || { echo 'Source commit must match the reviewed build'; exit 1; }
+          [[ "$missing" -eq 0 ]] || { echo 'Required signing secrets are missing'; exit 1; }
+        fi
+
     - name: Prepare keystore
       id: android_keystore
       env:
         KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
-        RELEASE_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' }}
+        RELEASE_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.release_tag == 'v2.4.7' }}
       run: |
-        if [[ -n "$KEYSTORE_BASE64" ]]; then
+        if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$RELEASE_REQUESTED" != "true" ]]; then
+          echo "::warning::Build-only verification uses a temporary signing key; do not distribute these APKs"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -storepass axngtest -keypass axngtest -alias axng -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AXNG"
+          echo "KS_PASS=axngtest" >> $GITHUB_ENV
+          echo "KEY_ALIAS=axng" >> $GITHUB_ENV
+          echo "KEY_PASS=axngtest" >> $GITHUB_ENV
+        elif [[ -n "$KEYSTORE_BASE64" ]]; then
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "KS_PASS=${{ secrets.APP_KEYSTORE_PASSWORD }}" >> $GITHUB_ENV
           echo "KEY_ALIAS=${{ secrets.APP_KEYSTORE_ALIAS }}" >> $GITHUB_ENV
@@ -277,7 +323,7 @@ jobs:
   sign-and-release:
     needs: build
     runs-on: ubuntu-26.04
-    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.release_tag == 'v2.4.7' && inputs.source_commit == '3bbc94c2e9d2e4b2fc758fdfc83af8f2b87db2ed' && github.ref == 'refs/heads/task/aether-pattng-core'
     permissions:
       contents: write # upload-release-action uploads the APKs, their signatures and the public key to the release
 
@@ -316,5 +362,27 @@ jobs:
         with:
           file: release-files/*
           tag: ${{ inputs.release_tag }}
+          target_commit: ${{ inputs.source_commit }}
+          release_name: "AXNG 2.4.7 — Tunnel integration and exit-IP fixes"
+          body: |
+            ## What's new
+
+            - Added the optional tunnel engine and transport-helper integration.
+            - Endpoint scans now use fresh selections and handle IPv6 endpoints correctly.
+            - The Exit IP card now shows a live result only while connected; it no longer substitutes the selected server address when the lookup is unavailable.
+            - Preserved AXNG's Xray-core integration, TCP-spoofing support, and root helper. The x86 APK remains Xray-only; the tunnel engine is included for ARMv7, ARM64, and x86_64.
+
+            ## Build and verification
+
+            - Built from AXNG commit `3bbc94c2e9d2e4b2fc758fdfc83af8f2b87db2ed`.
+            - [GitHub Actions run](https://github.com/XHTray-DB/AXNG/actions/runs/51819902020) passed Gradle tests, the open-source license report, release APK assembly, and packaged-ABI verification.
+
+            ## Source and licenses
+
+            - AXNG source at the build commit: https://github.com/XHTray-DB/AXNG/tree/3bbc94c2e9d2e4b2fc758fdfc83af8f2b87db2ed
+            - The separately licensed tunnel-engine source is pinned to commit `84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c`: https://github.com/patterniha/Aether/tree/84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c
+            - AXNG's application code is GPL-3.0; the tunnel engine is separately licensed under AGPL-3.0-only. The APK includes the open-source license and dependency notices.
           file_glob: true
-          prerelease: true
+          draft: false
+          prerelease: false
+          make_latest: true
