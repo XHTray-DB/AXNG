@@ -92,7 +92,7 @@ jobs:
     - name: Patch Xray-core (su path)
       run: |
         git clone --filter=blob:none https://github.com/XHTray-DB/Xray-core Xray-core-fix
-        git -C Xray-core-fix checkout 24d83419aed2
+        git -C Xray-core-fix checkout eecf5297cfa42c3ae9d792bbebf46098c80f786e
         git -C Xray-core-fix apply ../patches/fix-su-path.patch
         cd AndroidLibXrayLite
         sed -i 's#^replace github.com/xtls/xray-core => .*#replace github.com/xtls/xray-core => ../Xray-core-fix#' go.mod
