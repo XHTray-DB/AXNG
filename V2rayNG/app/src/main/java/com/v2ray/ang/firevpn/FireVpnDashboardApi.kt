@@ -1,6 +1,7 @@
 package com.v2ray.ang.firevpn
 
 import android.content.Context
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -22,10 +23,16 @@ internal data class FireVpnLocation(
 /** No email or other account-identifying data is exposed by the native list. */
 internal data class FireVpnAccount(
     val id: String,
+    val email: String,
+    val name: String,
     val enabled: Boolean,
     val active: Boolean,
     val status: String,
     val reasonCode: String,
+    val quotaUnlimited: Boolean,
+    val quotaLimitBytes: Long,
+    val quotaRemainingBytes: Long,
+    val quotaResetAtMillis: Long?,
 )
 
 internal data class FireVpnConnectionTest(
@@ -38,10 +45,162 @@ internal data class FireVpnConnectionTest(
     val totalMs: Long,
 )
 
+internal data class FireVpnNativeSettings(
+    val transport: String,
+    val ipVersion: String,
+    val tunMtu: Int,
+    val accountThresholdPercent: Int,
+    val proxyListen: String,
+    val proxyUsername: String,
+    val proxyHasPassword: Boolean,
+    val routingEnabled: Boolean,
+    val routingRegion: String,
+    val routingGeoSiteUrl: String,
+    val routingGeoIpUrl: String,
+    val routingUpdateInterval: String,
+    val routingResolveDomains: Boolean,
+    val routingProxyRules: List<String>,
+    val routingDirectRules: List<String>,
+    val routingBlockRules: List<String>,
+    val routingWarpRules: List<String>,
+    val routingWarpServices: List<String>,
+    val routingWarpOtherPorts: Boolean,
+    val dnsServers: List<String>,
+    val dnsFallbackToSystem: Boolean,
+    val sharedRelayEnabled: Boolean,
+    val apiRelay: String,
+    val apiRelayEnabled: Boolean,
+    val helloSplit: String,
+    val warpAvailable: Boolean,
+    val warpWays: List<String>,
+    val warpEnabled: Boolean,
+    val warpAlways: Boolean,
+    val warpOnly: Boolean,
+    val warpTransport: String,
+    val warpNoize: String,
+    val warpScan: String,
+    val warpFingerprint: String,
+    val warpWay: String,
+    val warpIp: String,
+    val warpSni: String,
+    val warpEndpoint: String,
+    val warpMtu: Int,
+    val upstreamProxyEnabled: Boolean,
+    val upstreamProxyAddress: String,
+    val upstreamProxyUsername: String,
+    val upstreamProxyHasLogin: Boolean,
+    val verboseLogs: Boolean,
+)
+
+internal data class FireVpnLogEntry(
+    val id: Long,
+    val atMillis: Long?,
+    val level: String,
+    val message: String,
+)
+
+internal data class FireVpnUsageDay(
+    val date: String,
+    val vpnUploadBytes: Long,
+    val vpnDownloadBytes: Long,
+    val directUploadBytes: Long,
+    val directDownloadBytes: Long,
+)
+
+internal data class FireVpnDnsResult(
+    val host: String,
+    val elapsedMillis: Long,
+    val error: String,
+    val filtered: Boolean,
+)
+
+internal data class FireVpnRoutingFile(val name: String, val sizeBytes: Long, val updatedAtMillis: Long?)
+
+internal data class FireVpnRoutingStatus(
+    val enabled: Boolean,
+    val active: Boolean,
+    val region: String,
+    val directRules: List<String>,
+    val regionRules: List<String>,
+    val source: String,
+    val summary: String,
+    val error: String,
+    val missingTags: List<String>,
+    val files: List<FireVpnRoutingFile>,
+    val updating: Boolean,
+    val lastCheckMillis: Long?,
+    val lastError: String,
+)
+
+internal data class FireVpnDestinationTest(
+    val host: String,
+    val port: String,
+    val route: String,
+    val rule: String,
+    val resolved: String,
+    val portRefused: Boolean,
+    val note: String,
+)
+
+internal data class FireVpnRelayTestStep(
+    val stage: String,
+    val status: String,
+    val code: String,
+    val detail: String,
+    val elapsedMillis: Long,
+)
+
+internal data class FireVpnRelayTest(
+    val ok: Boolean,
+    val host: String,
+    val totalMillis: Long,
+    val steps: List<FireVpnRelayTestStep>,
+)
+
+internal data class FireVpnUpstreamProxyTest(
+    val ok: Boolean,
+    val stage: String,
+    val error: String,
+    val kinds: List<String>,
+    val elapsedMillis: Long,
+    val country: String,
+)
+
+internal data class FireVpnWarpStatus(
+    val available: Boolean,
+    val on: Boolean,
+    val only: Boolean,
+    val chosen: Boolean,
+    val active: Boolean,
+    val ready: Boolean,
+    val gateway: String,
+    val colo: String,
+    val coloCity: String,
+    val latencyMillis: Long,
+    val network: String,
+    val networkCountry: String,
+    val sni: String,
+    val sniNames: List<String>,
+    val lines: List<String>,
+)
+
+internal data class FireVpnWarpTest(
+    val ok: Boolean,
+    val elapsedMillis: Long,
+    val colo: String,
+    val coloCity: String,
+    val country: String,
+    val error: String,
+)
+
+internal data class FireVpnBackupInspection(val accountCount: Int, val existingCount: Int)
+internal data class FireVpnBackupImportResult(val added: Int, val updated: Int)
+
 internal data class FireVpnDashboardSnapshot(
     val accountCount: Int,
     val enabledAccountCount: Int,
     val accountsNeedingSignIn: Int,
+    val accountSwitchThresholdPercent: Int,
     val accountStateCode: String,
     val selectedCountry: String,
     val selectedLocationName: String,
@@ -55,6 +214,9 @@ internal data class FireVpnDashboardSnapshot(
     val downloadRateBytesPerSecond: Long,
     val passSecondsUntilRenewal: Long,
     val lastConnectionTest: FireVpnConnectionTest?,
+    val exitIpv4: String,
+    val exitIpv6: String,
+    val settings: FireVpnNativeSettings,
 ) {
     val needsAccountAttention: Boolean
         get() = accountCount == 0 || accountStateCode == "no_usable_account" ||
@@ -100,6 +262,17 @@ internal fun parseFireVpnTimestampMillis(value: String): Long? = runCatching {
     }.parse(match.groupValues[1])?.time
 }.getOrNull()
 
+internal fun redactFireVpnLogMessage(message: String): String {
+    val accountEvent = Regex("(?i)\\b(account|accounts|sign[-_ ]?in|signin|reauth|quota|email)\\b")
+    if (accountEvent.containsMatchIn(message)) return "<account event hidden>"
+    return message
+        .replace(Regex("(?i)[A-Za-z0-9._%+*~-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"), "<account>")
+        .replace(Regex("(?i)(?:account[_ -]?)?(?:id|identifier)\\s*[:=]\\s*[^\\s,;]+"), "id=<hidden>")
+        .replace(Regex("(?i)\\b(token|password|secret)\\s*[:=]\\s*[^\\s,;]+"), "$1=<hidden>")
+        .replace(Regex("(?i)(?<![0-9a-f:.])(?:[0-9]{1,3}\\.){3}[0-9]{1,3}(?::[0-9]{1,5})?(?![0-9a-f:.])"), "<ip>")
+        .replace(Regex("(?i)(?<![0-9a-f:.])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-f:.])"), "<ip>")
+}
+
 internal class FireVpnDashboardApi(context: Context, private val address: String) {
     private val appContext = context.applicationContext
     private val tokenFile = File(appContext.filesDir, "firevpn/local-api.token")
@@ -112,14 +285,18 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
 
     fun loadSnapshot(): FireVpnDashboardSnapshot {
         val status = requestJson("GET", "/api/status")
-        val accountsJson = requestJson("GET", "/api/accounts").optJSONArray("accounts") ?: JSONArray()
+        val accountsResponse = requestJson("GET", "/api/accounts")
+        val accountsJson = accountsResponse.optJSONArray("accounts") ?: JSONArray()
         val locationsJson = requestJson("GET", "/api/locations")
-        val settings = requestJson("GET", "/api/settings").optJSONObject("config") ?: JSONObject()
-        val proxySettings = settings.optJSONObject("proxy") ?: JSONObject()
+        val config = requestJson("GET", "/api/settings").optJSONObject("config") ?: JSONObject()
+        val proxySettings = config.optJSONObject("proxy") ?: JSONObject()
         val statusState = status.optJSONObject("state") ?: JSONObject()
         val statusProxy = status.optJSONObject("proxy") ?: JSONObject()
+        val warpStatus = status.optJSONObject("warp") ?: JSONObject()
         val traffic = status.optJSONObject("traffic") ?: JSONObject()
         val pass = status.optJSONObject("pass") ?: JSONObject()
+        val exit = status.optJSONObject("exit") ?: JSONObject()
+        val lastTestJson = status.optJSONObject("last_test")
         val accounts = parseAccounts(accountsJson)
         val needsSignIn = accounts.count {
             it.enabled && (it.status == "reauth_required" || it.reasonCode == "not_entitled")
@@ -128,6 +305,7 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
             accountCount = accountsJson.length(),
             enabledAccountCount = accounts.count(FireVpnAccount::enabled),
             accountsNeedingSignIn = needsSignIn,
+            accountSwitchThresholdPercent = accountsResponse.optDouble("switch_threshold_percent", 95.0).toInt().coerceIn(1, 100),
             accountStateCode = statusState.optString("code"),
             selectedCountry = proxySettings.optString("country"),
             selectedLocationName = status.optString("selection_name").ifBlank {
@@ -142,7 +320,18 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
             uploadRateBytesPerSecond = traffic.optLong("up_rate"),
             downloadRateBytesPerSecond = traffic.optLong("down_rate"),
             passSecondsUntilRenewal = pass.optLong("seconds_until_expiry"),
-            lastConnectionTest = status.optJSONObject("last_test")?.let(::parseConnectionTest),
+            lastConnectionTest = lastTestJson?.let(::parseConnectionTest),
+            exitIpv4 = exit.optString("ipv4").ifBlank {
+                lastTestJson?.takeIf { it.optBoolean("ok") }?.optString("exit_ipv4").orEmpty()
+            },
+            exitIpv6 = exit.optString("ipv6").ifBlank {
+                lastTestJson?.takeIf { it.optBoolean("ok") }?.optString("exit_ipv6").orEmpty()
+            },
+            settings = parseNativeSettings(
+                config,
+                accountsResponse.optDouble("switch_threshold_percent", 95.0).toInt(),
+                warpStatus,
+            ),
         )
     }
 
@@ -221,6 +410,217 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
         requestJson("POST", "/api/location", JSONObject().put("country", country))
     }
 
+    fun updateSettings(changes: Map<List<String>, Any?>) {
+        require(changes.isNotEmpty() && changes.keys.all { path ->
+            path.isNotEmpty() && path.size <= 3 && path.all { it.matches(Regex("[a-z_]{1,48}")) }
+        }) { "The settings change is invalid" }
+        val config = requestJson("GET", "/api/settings").optJSONObject("config") ?: JSONObject()
+        changes.forEach { (path, value) ->
+            var parent = config
+            path.dropLast(1).forEach { key ->
+                val child = parent.optJSONObject(key) ?: JSONObject().also { parent.put(key, it) }
+                parent = child
+            }
+            parent.put(path.last(), jsonValue(value))
+        }
+        requestJson("PUT", "/api/settings", JSONObject().put("config", config))
+    }
+
+    fun loadRoutingStatus(): FireVpnRoutingStatus = parseRoutingStatus(requestJson("GET", "/api/routing"))
+
+    fun updateRoutingLists(): FireVpnRoutingStatus = parseRoutingStatus(
+        requestJson("POST", "/api/routing/update", JSONObject(), readTimeoutMs = 180_000),
+    )
+
+    fun testRoutingDestination(target: String): FireVpnDestinationTest {
+        require(target.isNotBlank() && target.length <= 2048) { "Enter a site, address, host:port, or URL" }
+        val payload = requestJson(
+            "POST",
+            "/api/routing/test",
+            JSONObject().put("target", target.trim()),
+            readTimeoutMs = 30_000,
+        )
+        return FireVpnDestinationTest(
+            host = payload.optString("host"),
+            port = payload.optString("port"),
+            route = payload.optString("route"),
+            rule = payload.optString("rule"),
+            resolved = payload.optString("resolved"),
+            portRefused = payload.optBoolean("port_refused"),
+            note = payload.optString("note"),
+        )
+    }
+
+    fun testSavedRelay(): FireVpnRelayTest {
+        val payload = requestJson("POST", "/api/relay/test", JSONObject(), readTimeoutMs = 35_000)
+        val array = payload.optJSONArray("steps") ?: JSONArray()
+        val steps = buildList(array.length()) {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                add(
+                    FireVpnRelayTestStep(
+                        stage = item.optString("stage"),
+                        status = item.optString("status"),
+                        code = item.optString("code"),
+                        detail = item.optString("detail"),
+                        elapsedMillis = item.optLong("elapsed_ms"),
+                    ),
+                )
+            }
+        }
+        return FireVpnRelayTest(
+            ok = payload.optBoolean("ok"),
+            host = payload.optString("host"),
+            totalMillis = payload.optLong("total_ms"),
+            steps = steps,
+        )
+    }
+
+    fun testSavedUpstreamProxy(): FireVpnUpstreamProxyTest {
+        val config = requestJson("GET", "/api/settings").optJSONObject("config") ?: JSONObject()
+        val network = config.optJSONObject("network") ?: JSONObject()
+        val payload = requestJson(
+            "POST",
+            "/api/upstream-proxy/test",
+            JSONObject()
+                .put("type", "")
+                .put("address", network.optString("upstream_proxy"))
+                .put("username", network.optString("upstream_proxy_username"))
+                .put("password", network.optString("upstream_proxy_password")),
+            readTimeoutMs = 35_000,
+        )
+        val kindsJson = payload.optJSONArray("kinds") ?: JSONArray()
+        return FireVpnUpstreamProxyTest(
+            ok = payload.optBoolean("ok"),
+            stage = payload.optString("stage"),
+            error = payload.optString("error"),
+            kinds = buildList(kindsJson.length()) { for (index in 0 until kindsJson.length()) add(kindsJson.optString(index)) },
+            elapsedMillis = payload.optLong("ms"),
+            country = payload.optString("country"),
+        )
+    }
+
+    fun loadWarpStatus(): FireVpnWarpStatus = parseWarpStatus(requestJson("GET", "/api/warp"))
+
+    fun testWarp(): FireVpnWarpTest {
+        val payload = requestJson("POST", "/api/warp/test", JSONObject(), readTimeoutMs = 120_000)
+        return FireVpnWarpTest(
+            ok = payload.optBoolean("ok"),
+            elapsedMillis = payload.optLong("ms"),
+            colo = payload.optString("colo"),
+            coloCity = payload.optString("colo_city"),
+            country = payload.optString("country"),
+            error = payload.optString("error"),
+        )
+    }
+
+    fun clearWarpDiagnostics() {
+        requestJson("POST", "/api/warp/clear", JSONObject())
+    }
+
+    fun resetSettings() {
+        requestJson("POST", "/api/settings/reset", JSONObject())
+    }
+
+    fun loadLogs(after: Long): List<FireVpnLogEntry> {
+        val payload = requestJson("GET", "/api/logs?after=${after.coerceAtLeast(0)}")
+        val entries = payload.optJSONArray("entries") ?: JSONArray()
+        return buildList(entries.length()) {
+            for (index in 0 until entries.length()) {
+                val item = entries.optJSONObject(index) ?: continue
+                add(
+                    FireVpnLogEntry(
+                        id = item.optLong("id"),
+                        atMillis = parseFireVpnTimestampMillis(item.optString("time")),
+                        level = item.optString("level").ifBlank { "INFO" }.uppercase(Locale.ROOT),
+                        message = item.optString("message"),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun loadUsage(): List<FireVpnUsageDay> {
+        val days = requestJson("GET", "/api/usage").optJSONArray("days") ?: JSONArray()
+        return buildList(days.length()) {
+            for (index in 0 until days.length()) {
+                val day = days.optJSONObject(index) ?: continue
+                val vpn = day.optJSONObject("vpn") ?: JSONObject()
+                val direct = day.optJSONObject("direct") ?: JSONObject()
+                add(
+                    FireVpnUsageDay(
+                        date = day.optString("date"),
+                        vpnUploadBytes = vpn.optLong("up"),
+                        vpnDownloadBytes = vpn.optLong("down"),
+                        directUploadBytes = direct.optLong("up"),
+                        directDownloadBytes = direct.optLong("down"),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun clearUsage() {
+        requestJson("DELETE", "/api/usage")
+    }
+
+    fun testDns(servers: List<String>): List<FireVpnDnsResult> {
+        val payload = requestJson(
+            "POST",
+            "/api/dns/test",
+            JSONObject().put("servers", JSONArray(servers)),
+            readTimeoutMs = 120_000,
+        )
+        val results = payload.optJSONArray("results") ?: JSONArray()
+        return buildList(results.length()) {
+            for (index in 0 until results.length()) {
+                val item = results.optJSONObject(index) ?: continue
+                add(
+                    FireVpnDnsResult(
+                        host = item.optString("host"),
+                        elapsedMillis = item.optLong("ms"),
+                        error = item.optString("error"),
+                        filtered = item.optBoolean("filtered"),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun refreshLocationDelays(): List<FireVpnLocation> {
+        val payload = requestJson(
+            "POST",
+            "/api/locations/ping",
+            JSONObject().put("codes", JSONArray()).put("fresh", false),
+            readTimeoutMs = 120_000,
+        )
+        return parseFireVpnLocations(payload)
+    }
+
+    fun exportAccountBackup(): ByteArray = requestBytes("GET", "/api/backup")
+
+    fun inspectAccountBackup(zip: ByteArray): FireVpnBackupInspection {
+        val payload = requestJson(
+            "POST",
+            "/api/backup/inspect",
+            JSONObject().put("data", Base64.encodeToString(zip, Base64.NO_WRAP)),
+            readTimeoutMs = 120_000,
+        )
+        val accounts = payload.optJSONArray("accounts") ?: JSONArray()
+        val existingCount = (0 until accounts.length()).count { accounts.optJSONObject(it)?.optBoolean("exists") == true }
+        return FireVpnBackupInspection(accounts.length(), existingCount)
+    }
+
+    fun importAccountBackup(zip: ByteArray): FireVpnBackupImportResult {
+        val payload = requestJson(
+            "POST",
+            "/api/backup/import",
+            JSONObject().put("data", Base64.encodeToString(zip, Base64.NO_WRAP)),
+            readTimeoutMs = 120_000,
+        )
+        return FireVpnBackupImportResult(payload.optInt("added"), payload.optInt("updated"))
+    }
+
     private fun parseAccounts(array: JSONArray): List<FireVpnAccount> = buildList(array.length()) {
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: continue
@@ -229,10 +629,16 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
             add(
                 FireVpnAccount(
                     id = id,
+                    email = item.optString("email"),
+                    name = item.optString("name"),
                     enabled = item.optBoolean("enabled"),
                     active = item.optBoolean("active"),
                     status = item.optString("status"),
                     reasonCode = item.optString("reason_code"),
+                    quotaUnlimited = item.optJSONObject("usage")?.optBoolean("unlimited") == true,
+                    quotaLimitBytes = item.optJSONObject("usage")?.optLong("limit_bytes") ?: 0L,
+                    quotaRemainingBytes = item.optJSONObject("usage")?.optLong("remaining_bytes") ?: 0L,
+                    quotaResetAtMillis = item.optJSONObject("usage")?.optString("reset_at")?.let(::parseFireVpnTimestampMillis),
                 ),
             )
         }
@@ -285,13 +691,157 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
         return value
     }
 
-    private fun requestJson(method: String, path: String, body: JSONObject? = null): JSONObject {
+    private fun parseNativeSettings(config: JSONObject, threshold: Int, warpStatus: JSONObject): FireVpnNativeSettings {
+        val proxy = config.optJSONObject("proxy") ?: JSONObject()
+        val accounts = config.optJSONObject("accounts") ?: JSONObject()
+        val routing = config.optJSONObject("routing") ?: JSONObject()
+        val network = config.optJSONObject("network") ?: JSONObject()
+        val dns = config.optJSONObject("dns") ?: JSONObject()
+        val tun = config.optJSONObject("tun") ?: JSONObject()
+        val logging = config.optJSONObject("logging") ?: JSONObject()
+        fun strings(value: JSONArray?): List<String> = buildList(value?.length() ?: 0) {
+            for (index in 0 until (value?.length() ?: 0)) value?.optString(index)?.let { add(it) }
+        }
+        return FireVpnNativeSettings(
+            transport = proxy.optString("transport", "h2"),
+            ipVersion = proxy.optString("ip_version", "auto"),
+            tunMtu = tun.optInt("mtu"),
+            accountThresholdPercent = accounts.optDouble("switch_threshold_percent", threshold.toDouble()).toInt().coerceIn(1, 100),
+            proxyListen = proxy.optString("listen", "127.0.0.1:10810"),
+            proxyUsername = proxy.optString("username"),
+            proxyHasPassword = proxy.optString("password").isNotBlank(),
+            routingEnabled = routing.optBoolean("enabled"),
+            routingRegion = routing.optString("region"),
+            routingGeoSiteUrl = routing.optString("geosite_url"),
+            routingGeoIpUrl = routing.optString("geoip_url"),
+            routingUpdateInterval = routing.optString("update_interval", "240h"),
+            routingResolveDomains = routing.optBoolean("resolve_domains"),
+            routingProxyRules = strings(routing.optJSONArray("proxy")),
+            routingDirectRules = strings(routing.optJSONArray("direct")),
+            routingBlockRules = strings(routing.optJSONArray("block")),
+            routingWarpRules = strings(routing.optJSONArray("warp")),
+            routingWarpServices = strings(routing.optJSONArray("warp_services")),
+            routingWarpOtherPorts = routing.optBoolean("warp_other_ports", true),
+            dnsServers = strings(dns.optJSONArray("servers")),
+            dnsFallbackToSystem = dns.optBoolean("fallback_to_system"),
+            sharedRelayEnabled = network.optBoolean("shared_relay_enabled"),
+            apiRelay = network.optString("api_relay"),
+            apiRelayEnabled = network.optBoolean("api_relay_enabled"),
+            helloSplit = network.optString("hello_split"),
+            warpAvailable = warpStatus.optBoolean("available"),
+            warpWays = strings(warpStatus.optJSONArray("ways")),
+            warpEnabled = network.optBoolean("warp_enabled", true),
+            warpAlways = network.optBoolean("warp_always"),
+            warpOnly = network.optBoolean("warp_only"),
+            warpTransport = network.optString("warp_transport"),
+            warpNoize = network.optString("warp_noize"),
+            warpScan = network.optString("warp_scan"),
+            warpFingerprint = network.optString("warp_fingerprint"),
+            warpWay = network.optString("warp_way"),
+            warpIp = network.optString("warp_ip"),
+            warpSni = network.optString("warp_sni"),
+            warpEndpoint = network.optString("warp_endpoint"),
+            warpMtu = network.optInt("warp_mtu"),
+            upstreamProxyEnabled = network.optBoolean("upstream_proxy_enabled"),
+            upstreamProxyAddress = network.optString("upstream_proxy"),
+            upstreamProxyUsername = network.optString("upstream_proxy_username"),
+            upstreamProxyHasLogin = network.optString("upstream_proxy_username").isNotBlank() ||
+                network.optString("upstream_proxy_password").isNotBlank(),
+            verboseLogs = logging.optBoolean("verbose"),
+        )
+    }
+
+    private fun parseRoutingStatus(payload: JSONObject): FireVpnRoutingStatus {
+        val files = payload.optJSONArray("files") ?: JSONArray()
+        val missing = payload.optJSONArray("missing_tags") ?: JSONArray()
+        val direct = payload.optJSONArray("direct") ?: JSONArray()
+        val regionRules = payload.optJSONArray("region_rules") ?: JSONArray()
+        return FireVpnRoutingStatus(
+            enabled = payload.optBoolean("enabled"),
+            active = payload.optBoolean("active"),
+            region = payload.optString("region"),
+            directRules = buildList(direct.length()) { for (index in 0 until direct.length()) add(direct.optString(index)) },
+            regionRules = buildList(regionRules.length()) { for (index in 0 until regionRules.length()) add(regionRules.optString(index)) },
+            source = payload.optString("source"),
+            summary = payload.optString("summary"),
+            error = payload.optString("error"),
+            missingTags = buildList(missing.length()) { for (index in 0 until missing.length()) add(missing.optString(index)) },
+            files = buildList(files.length()) {
+                for (index in 0 until files.length()) {
+                    val file = files.optJSONObject(index) ?: continue
+                    add(
+                        FireVpnRoutingFile(
+                            name = file.optString("name"),
+                            sizeBytes = file.optLong("size"),
+                            updatedAtMillis = parseFireVpnTimestampMillis(file.optString("updated_at")),
+                        ),
+                    )
+                }
+            },
+            updating = payload.optBoolean("updating"),
+            lastCheckMillis = parseFireVpnTimestampMillis(payload.optString("last_check")),
+            lastError = payload.optString("last_error"),
+        )
+    }
+
+    private fun parseWarpStatus(payload: JSONObject): FireVpnWarpStatus {
+        val names = payload.optJSONArray("sni_names") ?: JSONArray()
+        val lines = payload.optJSONArray("lines") ?: JSONArray()
+        return FireVpnWarpStatus(
+            available = payload.optBoolean("available"),
+            on = payload.optBoolean("on"),
+            only = payload.optBoolean("only"),
+            chosen = payload.optBoolean("chosen"),
+            active = payload.optBoolean("active"),
+            ready = payload.optBoolean("ready"),
+            gateway = payload.optString("gateway"),
+            colo = payload.optString("colo"),
+            coloCity = payload.optString("colo_city"),
+            latencyMillis = payload.optLong("latency"),
+            network = payload.optString("network"),
+            networkCountry = payload.optString("network_country"),
+            sni = payload.optString("sni"),
+            sniNames = buildList(names.length()) { for (index in 0 until names.length()) add(names.optString(index)) },
+            lines = buildList(lines.length()) { for (index in 0 until lines.length()) add(redactFireVpnLogMessage(lines.optString(index))) },
+        )
+    }
+
+    private fun jsonValue(value: Any?): Any? = when (value) {
+        is List<*> -> JSONArray().apply { value.forEach { put(jsonValue(it)) } }
+        is Map<*, *> -> JSONObject().apply { value.forEach { (key, item) -> if (key is String) put(key, jsonValue(item)) } }
+        else -> value
+    }
+
+    private fun requestBytes(method: String, path: String): ByteArray {
         val token = tokenFile.readText().trim()
         check(token.isNotBlank()) { "The local connection token is missing" }
         val connection = (URL("http://$address$path").openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 5_000
-            readTimeout = 10_000
+            readTimeout = 120_000
+            useCaches = false
+            instanceFollowRedirects = false
+            setRequestProperty("Accept", "application/zip, application/json")
+            setRequestProperty("X-Local-Token", token)
+        }
+        try {
+            val code = connection.responseCode
+            val bytes = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                ?.use { it.readBytes() } ?: byteArrayOf()
+            check(code in 200..299) { "Local backup request failed (HTTP $code)" }
+            return bytes
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun requestJson(method: String, path: String, body: JSONObject? = null, readTimeoutMs: Int = 10_000): JSONObject {
+        val token = tokenFile.readText().trim()
+        check(token.isNotBlank()) { "The local connection token is missing" }
+        val connection = (URL("http://$address$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 5_000
+            readTimeout = readTimeoutMs
             useCaches = false
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")

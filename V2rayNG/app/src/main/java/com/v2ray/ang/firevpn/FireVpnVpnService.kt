@@ -14,9 +14,11 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.core.VpnEngineLock
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.mobile.main.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -144,7 +146,11 @@ class FireVpnVpnService : VpnService() {
             Libv2ray.connectFirevpn()
             val mtu = Libv2ray.firevpnTunMtu().takeIf { it > 0 } ?: 1500
             val config = Libv2ray.firevpnTunConfig(mtu)
-            val directApps = Libv2ray.firevpnDirectApps()
+            val directApps = fireVpnBypassPackageNames(
+                Libv2ray.firevpnDirectApps().lineSequence().toList() +
+                    MmkvManager.decodeSettingsStringSet(AppConfig.PREF_FIREVPN_BYPASS_APPS).orEmpty(),
+                packageName,
+            )
             var tun: ParcelFileDescriptor? = null
             try {
                 val builder = Builder()
@@ -156,11 +162,10 @@ class FireVpnVpnService : VpnService() {
                     .addAddress("fdfe:dcba:9876::1", 126)
                     .addRoute("::", 0)
                     .addDisallowedApplication(packageName)
-                directApps.lineSequence().map(String::trim).filter { it.isNotEmpty() && it != packageName }
-                    .forEach { app ->
-                        runCatching { builder.addDisallowedApplication(app) }
-                            .onFailure { Log.w(TAG, "Ignoring unavailable FireVPN direct-route app", it) }
-                    }
+                directApps.forEach { app ->
+                    runCatching { builder.addDisallowedApplication(app) }
+                        .onFailure { Log.w(TAG, "Ignoring unavailable FireVPN direct-route app", it) }
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
                 tun = builder.establish() ?: throw IllegalStateException("Android did not create the FireVPN interface")
                 if (!FireVpnTun2Socks.start(config, tun)) {

@@ -102,16 +102,6 @@ fun MainHome(
         "FireVPN"
     }
     val ipText = exitIpForDisplay(isRunning && selectedEngine == MainConnectionEngine.XRAY, exitInfo?.ipAddress)
-    val homeStatusText = when {
-        selectedEngine == MainConnectionEngine.XRAY -> displayText
-        isRunning -> "Xray is active; tap to switch to FireVPN."
-        fireVpnState == "connected" -> "FireVPN is connected."
-        fireVpnState == "connecting" || fireVpnState == "starting" -> "FireVPN is connecting…"
-        fireVpnState == "ready" -> "FireVPN is ready to connect."
-        fireVpnState == "error" -> "FireVPN needs attention. Open its tab for details."
-        else -> "FireVPN is not connected."
-    }
-    val cardShape = RoundedCornerShape(24.dp)
     val fireVpnActive = fireVpnState == "connected" || fireVpnState == "connecting" ||
         fireVpnState == "starting" || fireVpnState == "stopping"
     val activeEngine = when {
@@ -119,6 +109,8 @@ fun MainHome(
         fireVpnActive -> MainConnectionEngine.FIREVPN
         else -> null
     }
+    val homeStatusText = mainConnectionStatusText(isRunning, fireVpnState, selectedEngine, displayText)
+    val cardShape = RoundedCornerShape(24.dp)
     val actionLabel = when {
         activeEngine == null -> "Connect"
         activeEngine == selectedEngine -> "Disconnect"
@@ -315,6 +307,24 @@ private fun MainEngineSelector(
 /** Show only a live, syntactically valid proxy exit IP; never substitute the selected server address. */
 internal fun exitIpForDisplay(isRunning: Boolean, candidate: String?): String =
     if (isRunning) candidate?.trim()?.takeIf(Utils::isPureIpAddress).orEmpty() else ""
+
+internal fun mainConnectionStatusText(
+    xrayRunning: Boolean,
+    fireVpnState: String,
+    selectedEngine: MainConnectionEngine,
+    xrayStatus: String,
+): String = when {
+    xrayRunning && selectedEngine == MainConnectionEngine.FIREVPN -> "Xray is active; tap to switch to FireVPN."
+    xrayRunning -> xrayStatus
+    fireVpnState == "stopping" -> "FireVPN is disconnecting…"
+    fireVpnState == "connecting" || fireVpnState == "starting" -> "FireVPN is connecting…"
+    fireVpnState == "connected" && selectedEngine == MainConnectionEngine.XRAY -> "FireVPN is active; tap to switch to Xray."
+    fireVpnState == "connected" -> "FireVPN is connected."
+    fireVpnState == "ready" -> "FireVPN is ready to connect."
+    fireVpnState == "error" -> "FireVPN needs attention. Open its tab for details."
+    selectedEngine == MainConnectionEngine.XRAY -> xrayStatus
+    else -> "FireVPN is not connected."
+}
 
 /** Regional-indicator flag emoji for a two-letter country code, or an empty string. */
 private fun countryFlag(code: String?): String {

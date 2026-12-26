@@ -3,6 +3,7 @@ package com.v2ray.ang.ui.main
 import com.v2ray.ang.ui.mobile.main.component.MainConnectionEngine
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineFromPreference
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineIsActive
+import com.v2ray.ang.ui.mobile.main.component.mainConnectionStatusText
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -27,5 +28,19 @@ class MainConnectionEngineTest {
         assertFalse(mainConnectionEngineIsActive(MainConnectionEngine.XRAY, xrayRunning = false, fireVpnState = "connected"))
         assertTrue(mainConnectionEngineIsActive(MainConnectionEngine.FIREVPN, xrayRunning = false, fireVpnState = "connected"))
         assertFalse(mainConnectionEngineIsActive(MainConnectionEngine.FIREVPN, xrayRunning = true, fireVpnState = "ready"))
+    }
+
+    @Test
+    fun fireVpnTransitionsRemainVisibleWhenXrayIsSelected() {
+        assertEquals("FireVPN is connecting…", mainConnectionStatusText(false, "starting", MainConnectionEngine.XRAY, "Xray idle"))
+        assertEquals("FireVPN is connecting…", mainConnectionStatusText(false, "connecting", MainConnectionEngine.XRAY, "Xray idle"))
+        assertEquals("FireVPN is ready to connect.", mainConnectionStatusText(false, "ready", MainConnectionEngine.XRAY, "Xray idle"))
+        assertEquals("FireVPN needs attention. Open its tab for details.", mainConnectionStatusText(false, "error", MainConnectionEngine.XRAY, "Xray idle"))
+    }
+
+    @Test
+    fun sharedHomeStatusReportsTheActuallyRunningEngineDuringHandoff() {
+        assertEquals("FireVPN is active; tap to switch to Xray.", mainConnectionStatusText(false, "connected", MainConnectionEngine.XRAY, "Xray idle"))
+        assertEquals("Xray is active; tap to switch to FireVPN.", mainConnectionStatusText(true, "starting", MainConnectionEngine.FIREVPN, "Xray connected"))
     }
 }
