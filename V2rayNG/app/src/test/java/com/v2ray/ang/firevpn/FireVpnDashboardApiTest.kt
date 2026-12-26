@@ -35,6 +35,25 @@ class FireVpnDashboardApiTest {
     }
 
     @Test
+    fun signInStateRecognizesVerificationAndTerminalSteps() {
+        val needsCode = FireVpnSignInState(
+            id = "signin-1",
+            email = "user@example.com",
+            step = "need_email_code",
+            message = "Enter the code",
+            error = "",
+            errorCode = "",
+            captcha = "",
+            accountId = "",
+        )
+        assertTrue(needsCode.needsAnswer)
+        assertFalse(needsCode.isFinished)
+        assertTrue(needsCode.copy(step = "done").isFinished)
+        assertTrue(needsCode.copy(step = "failed").isFinished)
+        assertFalse(needsCode.copy(step = "done").needsAnswer)
+    }
+
+    @Test
     fun anAccountThatNeedsReauthenticationIsNotTreatedAsReady() {
         val snapshot = FireVpnDashboardSnapshot(
             accountCount = 1,

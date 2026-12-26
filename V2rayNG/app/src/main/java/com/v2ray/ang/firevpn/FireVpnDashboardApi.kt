@@ -35,6 +35,20 @@ internal data class FireVpnAccount(
     val quotaResetAtMillis: Long?,
 )
 
+internal data class FireVpnSignInState(
+    val id: String,
+    val email: String,
+    val step: String,
+    val message: String,
+    val error: String,
+    val errorCode: String,
+    val captcha: String,
+    val accountId: String,
+) {
+    val isFinished: Boolean get() = step == "done" || step == "failed"
+    val needsAnswer: Boolean get() = step.startsWith("need_")
+}
+
 internal data class FireVpnConnectionTest(
     val atMillis: Long?,
     val ok: Boolean,

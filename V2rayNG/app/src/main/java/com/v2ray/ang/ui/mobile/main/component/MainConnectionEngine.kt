@@ -1,6 +1,6 @@
 package com.v2ray.ang.ui.mobile.main.component
 
-internal enum class MainConnectionEngine(val preferenceValue: String, val label: String) {
+enum class MainConnectionEngine(val preferenceValue: String, val label: String) {
     XRAY("xray", "Xray"),
     FIREVPN("firevpn", "FireVPN"),
 }
