@@ -6,7 +6,7 @@ import java.io.File
 
 /** Shared runtime setup for AXNG's native tunnel engine and its optional helper processes. */
 internal object AetherProcessEnvironment {
-    const val MIN_ANDROID_API = 29
+    const val MIN_ANDROID_API = 24
     const val PSIPHON_BINARY = "libpsiphon-tunnel-core.so"
     const val TOR_TRANSPORT_BINARY = "liblyrebird.so"
     private val SUPPORTED_ABIS = setOf("armeabi-v7a", "arm64-v8a", "x86_64")
@@ -19,7 +19,7 @@ internal object AetherProcessEnvironment {
     fun platformError(): String? = platformError(Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS)
 
     internal fun platformError(apiLevel: Int, abis: Array<String>): String? = when {
-        apiLevel < MIN_ANDROID_API -> "AXNG tunnel mode requires Android 10 (API 29) or later"
+        apiLevel < MIN_ANDROID_API -> "AXNG tunnel mode requires Android 7 (API 24) or later"
         abis.none { it in SUPPORTED_ABIS } -> "AXNG tunnel mode is unavailable for this CPU architecture"
         else -> null
     }

@@ -6,9 +6,11 @@ import org.junit.jupiter.api.Test
 
 class AetherProcessEnvironmentTest {
     @Test
-    fun tunnelEngineRequiresAndroidTenOrLater() {
-        assertNotNull(AetherProcessEnvironment.platformError(28, arrayOf("arm64-v8a")))
-        assertNull(AetherProcessEnvironment.platformError(29, arrayOf("arm64-v8a")))
+    fun tunnelEngineSupportsAndroidSevenAndLater() {
+        assertNotNull(AetherProcessEnvironment.platformError(23, arrayOf("arm64-v8a")))
+        for (apiLevel in 24..29) {
+            assertNull(AetherProcessEnvironment.platformError(apiLevel, arrayOf("arm64-v8a")))
+        }
     }
 
     @Test
