@@ -62,7 +62,7 @@ fun MainNavBar(
     ) {
         NavItem(R.drawable.ic_home_24dp, "Home", selectedTab == MAIN_TAB_HOME) { onSelectTab(MAIN_TAB_HOME) }
         NavItem(R.drawable.ic_globe_24dp, "Servers", selectedTab == MAIN_TAB_SERVERS) { onSelectTab(MAIN_TAB_SERVERS) }
-        NavItem(R.drawable.firevpn_logo, "FireVPN", selectedTab == MAIN_TAB_FIREVPN) { onSelectTab(MAIN_TAB_FIREVPN) }
+        NavItem(R.drawable.ic_shield_24dp, "FireVPN", selectedTab == MAIN_TAB_FIREVPN) { onSelectTab(MAIN_TAB_FIREVPN) }
         NavItem(MainDestination.Routing.iconRes, "Routing", false) { onNavigate(MainDestination.Routing) }
         NavItem(MainDestination.Settings.iconRes, "Settings", false) { onNavigate(MainDestination.Settings) }
     }
@@ -87,19 +87,11 @@ private fun NavItem(iconRes: Int, label: String, selected: Boolean, onClick: () 
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
     ) {
-        if (iconRes == R.drawable.firevpn_logo) {
-            Image(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                modifier = Modifier.size(26.dp)
-            )
-        } else {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = if (selected) colors.onSurface else colors.onSurfaceVariant,
-                modifier = Modifier.size(26.dp)
-            )
-        }
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = if (selected) colors.onSurface else colors.onSurfaceVariant,
+            modifier = Modifier.size(26.dp)
+        )
     }
 }

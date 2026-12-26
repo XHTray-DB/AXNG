@@ -130,7 +130,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         onAction: (MainAction) -> Unit,
         onNavigate: (MainDestination) -> Unit
     ) {
-        MainScreen(mainViewModel, onAction, onNavigate, ::connectFireVpn, ::disconnectFireVpn)
+        MainScreen(mainViewModel, onAction, onNavigate, ::prepareFireVpn, ::connectFireVpn, ::disconnectFireVpn)
     }
 
     private fun handleMainAction(action: MainAction) {
@@ -216,6 +216,15 @@ open class MainActivity : HelperBaseComponentActivity() {
                 Intent(this, FireVpnVpnService::class.java).setAction(FireVpnVpnService.ACTION_CONNECT)
             )
         }.onFailure { toast(it.message ?: "Could not start FireVPN") }
+    }
+
+    private fun prepareFireVpn() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, FireVpnVpnService::class.java).setAction(FireVpnVpnService.ACTION_INIT)
+            )
+        }.onFailure { toast(it.message ?: "Could not prepare FireVPN") }
     }
 
     private fun disconnectFireVpn() {

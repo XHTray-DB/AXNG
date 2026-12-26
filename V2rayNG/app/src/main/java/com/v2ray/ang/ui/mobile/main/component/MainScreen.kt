@@ -47,6 +47,7 @@ fun MainScreen(
     mainViewModel: MainViewModel,
     onAction: (MainAction) -> Unit,
     onNavigate: (MainDestination) -> Unit,
+    onFireVpnPrepare: () -> Unit,
     onFireVpnConnect: () -> Unit,
     onFireVpnDisconnect: () -> Unit,
 ) {
@@ -286,6 +287,8 @@ fun MainScreen(
                 }
                 if (tab == MAIN_TAB_FIREVPN) {
                     FireVpnTab(
+                        isXrayRunning = isRunning,
+                        onPrepare = onFireVpnPrepare,
                         onConnect = onFireVpnConnect,
                         onDisconnect = onFireVpnDisconnect,
                         bottomInset = bottomBarHeight,

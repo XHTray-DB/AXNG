@@ -356,6 +356,22 @@ class FireVpnVpnService : VpnService() {
     }
 
     companion object {
+        fun readPersistedState(context: android.content.Context): String {
+            val allowedStates = setOf(
+                STATE_READY,
+                STATE_STARTING,
+                STATE_CONNECTING,
+                STATE_CONNECTED,
+                STATE_STOPPING,
+                STATE_STOPPED,
+                STATE_ERROR,
+            )
+            val saved = runCatching {
+                File(File(context.filesDir, "firevpn"), STATE_FILE).readText().trim()
+            }.getOrDefault(STATE_STOPPED)
+            return saved.takeIf { it in allowedStates } ?: STATE_STOPPED
+        }
+
         const val ACTION_INIT = "com.axng.app.firevpn.INIT"
         const val ACTION_CONNECT = "com.axng.app.firevpn.CONNECT"
         const val ACTION_DISCONNECT = "com.axng.app.firevpn.DISCONNECT"

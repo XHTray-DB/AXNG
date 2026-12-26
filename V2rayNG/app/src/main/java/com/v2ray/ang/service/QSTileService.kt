@@ -12,6 +12,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.util.LogUtil
@@ -19,6 +20,8 @@ import com.v2ray.ang.util.Utils
 import java.lang.ref.SoftReference
 
 class QSTileService : TileService() {
+    private var xrayRunning = false
+    private var fireVpnState = FireVpnVpnService.STATE_STOPPED
 
     override fun attachBaseContext(newBase: Context?) {
         super.attachBaseContext(newBase?.let(AppLocaleManager::localizedContext))
@@ -29,15 +32,19 @@ class QSTileService : TileService() {
      * @param state The state to set.
      */
     fun setState(state: Int) {
-        qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.ic_stat_name)
-        if (state == Tile.STATE_INACTIVE) {
-            qsTile?.state = Tile.STATE_INACTIVE
-            qsTile?.label = getString(R.string.app_name)
-        } else if (state == Tile.STATE_ACTIVE) {
-            qsTile?.state = Tile.STATE_ACTIVE
-            qsTile?.label = CoreServiceManager.getRunningServerName()
-        }
+        xrayRunning = state == Tile.STATE_ACTIVE
+        updateTileState()
+    }
 
+    private fun updateTileState() {
+        val isActive = fireVpnQuickTileIsActive(fireVpnState, xrayRunning)
+        qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.ic_stat_name)
+        qsTile?.state = if (isActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        qsTile?.label = when {
+            fireVpnState != FireVpnVpnService.STATE_STOPPED -> "FireVPN"
+            xrayRunning -> CoreServiceManager.getRunningServerName()
+            else -> getString(R.string.app_name)
+        }
         qsTile?.updateTile()
     }
 
@@ -48,13 +55,12 @@ class QSTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
 
-        if (CoreServiceManager.isRunning()) {
-            setState(Tile.STATE_ACTIVE)
-        } else {
-            setState(Tile.STATE_INACTIVE)
-        }
+        xrayRunning = CoreServiceManager.isRunning()
+        fireVpnState = FireVpnVpnService.readPersistedState(applicationContext)
+        updateTileState()
         mMsgReceive = ReceiveMessageHandler(this)
         val mFilter = IntentFilter(AppConfig.BROADCAST_ACTION_ACTIVITY)
+        mFilter.addAction(FireVpnVpnService.ACTION_STATE)
         ContextCompat.registerReceiver(applicationContext, mMsgReceive, mFilter, Utils.receiverFlags())
         MessageHelper.sendMsg2Service(this, AppConfig.MSG_REGISTER_CLIENT, "")
     }
@@ -79,15 +85,22 @@ class QSTileService : TileService() {
      */
     override fun onClick() {
         super.onClick()
-        when (qsTile.state) {
-            Tile.STATE_INACTIVE -> {
-                LauncherManager.startServiceFromToggle(this)
-            }
-
-            Tile.STATE_ACTIVE -> {
-                LauncherManager.stopService(this)
-            }
+        when (fireVpnQuickTileAction(fireVpnState, xrayRunning)) {
+            FireVpnQuickTileAction.DISCONNECT_FIREVPN -> sendFireVpnAction(FireVpnVpnService.ACTION_DISCONNECT)
+            FireVpnQuickTileAction.CONNECT_FIREVPN -> sendFireVpnAction(FireVpnVpnService.ACTION_CONNECT)
+            FireVpnQuickTileAction.STOP_XRAY -> LauncherManager.stopService(this)
+            FireVpnQuickTileAction.START_XRAY -> LauncherManager.startServiceFromToggle(this)
+            FireVpnQuickTileAction.NONE -> Unit
         }
+    }
+
+    private fun sendFireVpnAction(action: String) {
+        runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, FireVpnVpnService::class.java).setAction(action),
+            )
+        }.onFailure { LogUtil.e(AppConfig.TAG, "Quick Settings could not send FireVPN action", it) }
     }
 
     private var mMsgReceive: BroadcastReceiver? = null
@@ -96,6 +109,12 @@ class QSTileService : TileService() {
         var mReference: SoftReference<QSTileService> = SoftReference(context)
         override fun onReceive(ctx: Context?, intent: Intent?) {
             val context = mReference.get()
+            if (intent?.action == FireVpnVpnService.ACTION_STATE) {
+                context?.fireVpnState = intent.getStringExtra(FireVpnVpnService.EXTRA_STATE)
+                    ?: FireVpnVpnService.STATE_STOPPED
+                context?.updateTileState()
+                return
+            }
             when (intent?.getIntExtra("key", 0)) {
                 AppConfig.MSG_STATE_RUNNING -> {
                     context?.setState(Tile.STATE_ACTIVE)
