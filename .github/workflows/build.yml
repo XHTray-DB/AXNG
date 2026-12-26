@@ -176,7 +176,7 @@ jobs:
       run: |
         set -euo pipefail
         NDK_VER=29.0.14206865
-        yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;$NDK_VER" > /dev/null
+        echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VER" > /dev/null
         export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VER
         cd AndroidLibXrayLite
         go install golang.org/x/mobile/cmd/gomobile@latest
