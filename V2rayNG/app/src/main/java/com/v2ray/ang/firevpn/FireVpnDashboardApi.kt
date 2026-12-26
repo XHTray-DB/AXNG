@@ -255,6 +255,14 @@ internal fun isValidFireVpnDashboardAddress(address: String): Boolean {
     return port in 1..65535
 }
 
+internal fun buildFireVpnAccountsUrl(address: String, loginPath: String): String {
+    require(isValidFireVpnDashboardAddress(address)) { "FireVPN dashboard address must be local" }
+    require(Regex("^/app/login/[A-Za-z0-9_-]{1,128}$").matches(loginPath)) {
+        "Unexpected FireVPN account login path"
+    }
+    return "http://$address$loginPath#accounts"
+}
+
 internal fun isValidFireVpnSessionToken(token: String): Boolean =
     Regex("^[0-9a-fA-F]{64}$").matches(token)
 
