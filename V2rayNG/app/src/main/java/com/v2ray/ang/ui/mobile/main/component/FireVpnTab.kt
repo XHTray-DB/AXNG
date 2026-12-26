@@ -4,9 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,36 +16,54 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.v2ray.ang.R
+import com.v2ray.ang.firevpn.FireVpnAccount
+import com.v2ray.ang.firevpn.FireVpnBrowserSignIn
 import com.v2ray.ang.firevpn.FireVpnDashboardApi
 import com.v2ray.ang.firevpn.FireVpnDashboardSnapshot
 import com.v2ray.ang.firevpn.FireVpnLocation
@@ -51,10 +71,35 @@ import com.v2ray.ang.firevpn.FireVpnSelectionMode
 import com.v2ray.ang.firevpn.fireVpnSelectionMode
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-private enum class FireVpnPendingAction { ACCOUNTS, SETTINGS }
+private enum class FireVpnScreen { HOME, ACCOUNTS, SETTINGS, ACTIVITY, SIGN_IN }
+private enum class FireVpnPendingSection { ACCOUNTS, SETTINGS }
+
+private val fireVpnColorScheme = darkColorScheme(
+    primary = Color(0xFF9A69FF),
+    onPrimary = Color.White,
+    secondary = Color(0xFF39D7AA),
+    onSecondary = Color(0xFF061C17),
+    tertiary = Color(0xFF50B6FF),
+    background = Color(0xFF0A0D17),
+    onBackground = Color(0xFFF3F4FA),
+    surface = Color(0xFF111625),
+    onSurface = Color(0xFFF3F4FA),
+    surfaceVariant = Color(0xFF1A2030),
+    onSurfaceVariant = Color(0xFF9BA5BA),
+    outline = Color(0xFF333A50),
+    outlineVariant = Color(0xFF252C3F),
+    error = Color(0xFFFF738B),
+    errorContainer = Color(0xFF4E2230),
+    onErrorContainer = Color(0xFFFFE1E6),
+)
 
 @Composable
 fun FireVpnTab(
@@ -63,91 +108,90 @@ fun FireVpnTab(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     bottomInset: Dp,
+    connectRequest: Boolean = false,
+    onConnectRequestConsumed: () -> Unit = {},
+    onReturnHome: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    var state by remember(context) {
-        mutableStateOf(FireVpnVpnService.readPersistedState(context))
-    }
+    var state by remember(context) { mutableStateOf(FireVpnVpnService.readPersistedState(context)) }
     var address by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var snapshot by remember { mutableStateOf<FireVpnDashboardSnapshot?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var isApplyingLocation by remember { mutableStateOf(false) }
-    var showServerSettings by remember { mutableStateOf(false) }
+    var screen by remember { mutableStateOf(FireVpnScreen.HOME) }
+    var pendingSection by remember { mutableStateOf<FireVpnPendingSection?>(null) }
     var showSwitchConfirmation by remember { mutableStateOf(false) }
-    var pendingAction by remember { mutableStateOf<FireVpnPendingAction?>(null) }
+    var removeTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingSignIn by remember { mutableStateOf(false) }
+    var connectAfterAccount by remember { mutableStateOf(false) }
+    var connectRequestHandled by remember { mutableStateOf(false) }
+    var prepareRequested by remember { mutableStateOf(false) }
+    var accountActionInProgress by remember { mutableStateOf(false) }
+    var isTestingConnection by remember { mutableStateOf(false) }
+    var isRestartingProxy by remember { mutableStateOf(false) }
+    var showSectionMenu by remember { mutableStateOf(false) }
+    var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val recentActivity = remember { mutableStateListOf<String>() }
+    var lastRecordedState by remember { mutableStateOf(state) }
+
+    fun recordActivity(label: String) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        recentActivity.add(0, "$time · $label")
+        while (recentActivity.size > 5) recentActivity.removeAt(recentActivity.lastIndex)
+    }
 
     suspend fun refreshSnapshot() {
         if (address.isBlank()) return
         isLoading = true
         error = ""
         try {
-            snapshot = withContext(Dispatchers.IO) {
-                FireVpnDashboardApi(context, address).loadSnapshot()
-            }
+            snapshot = withContext(Dispatchers.IO) { FireVpnDashboardApi(context, address).loadSnapshot() }
         } catch (exception: Exception) {
-            error = exception.message ?: "FireVPN status could not be loaded"
+            error = exception.message ?: "Account and server information could not be loaded"
         } finally {
             isLoading = false
         }
     }
 
-    suspend fun performPendingAction() {
-        val action = pendingAction ?: return
-        if (address.isBlank()) return
-        pendingAction = null
-        when (action) {
-            FireVpnPendingAction.ACCOUNTS -> {
-                isLoading = true
-                error = ""
-                try {
-                    val link = withContext(Dispatchers.IO) {
-                        FireVpnDashboardApi(context, address).createAccountsUrl()
-                    }
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                } catch (exception: Exception) {
-                    error = exception.message ?: "The account page could not be opened"
-                } finally {
-                    isLoading = false
-                }
+    LaunchedEffect(state) {
+        if (state != lastRecordedState) {
+            val label = when (state) {
+                FireVpnVpnService.STATE_CONNECTED -> "Connection established"
+                FireVpnVpnService.STATE_CONNECTING -> "Connection starting"
+                FireVpnVpnService.STATE_READY -> "Service ready"
+                FireVpnVpnService.STATE_STOPPING -> "Connection stopping"
+                FireVpnVpnService.STATE_ERROR -> "Connection needs attention"
+                else -> "Disconnected"
             }
-            FireVpnPendingAction.SETTINGS -> {
-                showServerSettings = true
-                refreshSnapshot()
-            }
+            recordActivity(label)
+            lastRecordedState = state
         }
     }
 
-    fun requestDashboard(action: FireVpnPendingAction) {
-        pendingAction = action
+    fun prepareFor(section: FireVpnPendingSection, openSignIn: Boolean = false) {
+        pendingSection = section
+        pendingSignIn = openSignIn
         if (address.isNotBlank()) {
-            scope.launch { performPendingAction() }
-        } else if (isXrayRunning) {
+            screen = when (section) {
+                FireVpnPendingSection.ACCOUNTS -> FireVpnScreen.ACCOUNTS
+                FireVpnPendingSection.SETTINGS -> FireVpnScreen.SETTINGS
+            }
+            if (openSignIn) screen = FireVpnScreen.SIGN_IN
+            return
+        }
+        if (isXrayRunning) {
             showSwitchConfirmation = true
         } else {
-            onPrepare()
-        }
-    }
-
-    fun applyLocation(country: String) {
-        if (isApplyingLocation || address.isBlank()) return
-        isApplyingLocation = true
-        error = ""
-        scope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    FireVpnDashboardApi(context, address).setLocation(country)
-                }
-                refreshSnapshot()
-            } catch (exception: Exception) {
-                error = exception.message ?: "The FireVPN location could not be changed"
-            } finally {
-                isApplyingLocation = false
+            screen = when (section) {
+                FireVpnPendingSection.ACCOUNTS -> FireVpnScreen.ACCOUNTS
+                FireVpnPendingSection.SETTINGS -> FireVpnScreen.SETTINGS
+            }
+            if (!prepareRequested) {
+                prepareRequested = true
+                onPrepare()
             }
         }
     }
@@ -162,9 +206,10 @@ fun FireVpnTab(
                     address = ""
                     snapshot = null
                 } else {
-                    address = intent.getStringExtra(FireVpnVpnService.EXTRA_ADDRESS) ?: address
+                    address = intent.getStringExtra(FireVpnVpnService.EXTRA_ADDRESS).orEmpty()
                 }
                 error = intent.getStringExtra(FireVpnVpnService.EXTRA_ERROR).orEmpty()
+                if (nextState == FireVpnVpnService.STATE_ERROR) prepareRequested = false
             }
         }
         ContextCompat.registerReceiver(
@@ -176,201 +221,864 @@ fun FireVpnTab(
         onDispose { context.unregisterReceiver(receiver) }
     }
 
+    LaunchedEffect(state) {
+        if (state in setOf(
+                FireVpnVpnService.STATE_READY,
+                FireVpnVpnService.STATE_CONNECTING,
+                FireVpnVpnService.STATE_CONNECTED,
+            ) && address.isBlank() && !prepareRequested
+        ) {
+            prepareRequested = true
+            onPrepare()
+        }
+    }
+
     LaunchedEffect(address) {
         if (address.isNotBlank()) {
+            prepareRequested = false
             refreshSnapshot()
-            performPendingAction()
         }
     }
 
-    DisposableEffect(lifecycleOwner, address) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && address.isNotBlank()) {
-                scope.launch { refreshSnapshot() }
+    LaunchedEffect(address, state) {
+        if (address.isNotBlank() && state == FireVpnVpnService.STATE_CONNECTED) {
+            while (isActive) {
+                delay(8_000)
+                refreshSnapshot()
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(bottom = bottomInset + 8.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (showServerSettings) {
-            TextButton(onClick = { showServerSettings = false }) { Text("Back to FireVPN") }
-            Text("FireVPN settings", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "Choose how FireVPN selects a location. Manual mode lets you pick from the available locations.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            snapshot?.let { current ->
-                ServerSelectionCard(
-                    snapshot = current,
-                    isApplying = isApplyingLocation,
-                    onSelect = ::applyLocation,
-                )
-            } ?: Card {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Server list is not ready yet.")
-                    OutlinedButton(onClick = { scope.launch { refreshSnapshot() } }, enabled = !isLoading) {
-                        Text(if (isLoading) "Loading…" else "Refresh server list")
-                    }
-                }
+    LaunchedEffect(snapshot?.proxyStartedAtMillis, state) {
+        if (state == FireVpnVpnService.STATE_CONNECTED && snapshot?.proxyStartedAtMillis != null) {
+            while (isActive) {
+                currentTimeMillis = System.currentTimeMillis()
+                delay(1_000)
             }
-            if (isLoading || isApplyingLocation) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    CircularProgressIndicator()
-                }
+        }
+    }
+
+    LaunchedEffect(address, pendingSignIn) {
+        if (address.isNotBlank() && pendingSignIn) {
+            pendingSignIn = false
+            screen = FireVpnScreen.SIGN_IN
+        }
+    }
+
+    LaunchedEffect(connectRequest, isXrayRunning, state, address, snapshot, isLoading) {
+        if (!connectRequest) {
+            connectRequestHandled = false
+            return@LaunchedEffect
+        }
+        if (connectRequestHandled) return@LaunchedEffect
+        if (address.isBlank()) {
+            screen = FireVpnScreen.HOME
+            if (state == FireVpnVpnService.STATE_ERROR) {
+                connectRequestHandled = true
+                onConnectRequestConsumed()
+                return@LaunchedEffect
             }
+            if (state == FireVpnVpnService.STATE_STARTING || state == FireVpnVpnService.STATE_STOPPING) {
+                return@LaunchedEffect
+            }
+            if (!prepareRequested) {
+                prepareRequested = true
+                onPrepare()
+            }
+            return@LaunchedEffect
+        }
+        if (snapshot == null || isLoading) return@LaunchedEffect
+        connectRequestHandled = true
+        onConnectRequestConsumed()
+        if (snapshot!!.needsAccountAttention) {
+            connectAfterAccount = true
+            screen = FireVpnScreen.ACCOUNTS
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("FireVPN", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    "A separate VPN connection in AXNG",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            onConnect()
+            screen = FireVpnScreen.HOME
+        }
+    }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text("Connection", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        connectionStatusText(state, isLoading),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    when {
-                        state == FireVpnVpnService.STATE_CONNECTED -> {
-                            OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
-                                Text("Disconnect FireVPN")
-                            }
-                        }
-                        state == FireVpnVpnService.STATE_STARTING ||
-                            state == FireVpnVpnService.STATE_CONNECTING ||
-                            state == FireVpnVpnService.STATE_STOPPING -> {
-                            Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-                                Text(connectionActionText(state))
-                            }
-                        }
-                        snapshot != null && !snapshot!!.needsAccountAttention -> {
-                            Button(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
-                                Text("Connect FireVPN")
-                            }
-                        }
-                        else -> {
-                            Button(
-                                onClick = { requestDashboard(FireVpnPendingAction.ACCOUNTS) },
-                                enabled = !isLoading,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(if (snapshot?.accountCount == 0) "Add account" else "Connect account")
-                            }
-                        }
-                    }
+    LaunchedEffect(snapshot, connectAfterAccount) {
+        val current = snapshot ?: return@LaunchedEffect
+        if (connectAfterAccount && !current.needsAccountAttention) {
+            connectAfterAccount = false
+            onConnect()
+            screen = FireVpnScreen.HOME
+            onReturnHome()
+        }
+    }
+
+    fun runAccountAction(action: (FireVpnDashboardApi) -> Unit) {
+        if (address.isBlank() || accountActionInProgress) return
+        accountActionInProgress = true
+        error = ""
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { action(FireVpnDashboardApi(context, address)) }
+                recordActivity("Account settings updated")
+                refreshSnapshot()
+            } catch (exception: Exception) {
+                error = exception.message ?: "The account change could not be saved"
+            } finally {
+                accountActionInProgress = false
+            }
+        }
+    }
+
+    fun applyLocation(country: String) {
+        if (isApplyingLocation || address.isBlank()) return
+        isApplyingLocation = true
+        error = ""
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { FireVpnDashboardApi(context, address).setLocation(country) }
+                recordActivity("Server selection updated")
+                refreshSnapshot()
+            } catch (exception: Exception) {
+                error = exception.message ?: "The selected server could not be changed"
+            } finally {
+                isApplyingLocation = false
+            }
+        }
+    }
+
+    fun runConnectionTest() {
+        if (address.isBlank() || state != FireVpnVpnService.STATE_CONNECTED || isTestingConnection) return
+        isTestingConnection = true
+        error = ""
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    FireVpnDashboardApi(context, address).testConnection()
                 }
+                recordActivity(if (result.ok) "Connection test passed" else "Connection test did not pass")
+                refreshSnapshot()
+            } catch (exception: Exception) {
+                error = exception.message ?: "The connection test could not be completed"
+            } finally {
+                isTestingConnection = false
             }
+        }
+    }
 
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text("Account", style = MaterialTheme.typography.titleMedium)
-                    Text(accountStatusText(snapshot))
-                    if (snapshot == null || snapshot!!.needsAccountAttention) {
+    fun restartProxy() {
+        if (address.isBlank() || state != FireVpnVpnService.STATE_CONNECTED || isRestartingProxy) return
+        isRestartingProxy = true
+        error = ""
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { FireVpnDashboardApi(context, address).restartProxy() }
+                recordActivity("Proxy restart requested")
+                delay(700)
+                refreshSnapshot()
+            } catch (exception: Exception) {
+                error = exception.message ?: "The proxy could not be restarted"
+            } finally {
+                isRestartingProxy = false
+            }
+        }
+    }
+
+    if (screen == FireVpnScreen.SIGN_IN && address.isNotBlank()) {
+        MaterialTheme(colorScheme = fireVpnColorScheme) {
+            FireVpnBrowserSignIn(
+                address = address,
+                onCancel = { screen = FireVpnScreen.ACCOUNTS },
+                onComplete = {
+                    scope.launch {
+                        screen = FireVpnScreen.ACCOUNTS
+                        refreshSnapshot()
+                    }
+                },
+                modifier = modifier
+                    .fillMaxSize()
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomInset + 8.dp),
+            )
+        }
+    } else {
+        MaterialTheme(colorScheme = fireVpnColorScheme) {
+            Column(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(fireVpnColorScheme.background)
+                    .padding(bottom = bottomInset + 8.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when (screen) {
+                    FireVpnScreen.HOME -> FireVpnHomeSection(
+                        state = state,
+                        snapshot = snapshot,
+                        isLoading = isLoading,
+                        isTestingConnection = isTestingConnection,
+                        isRestartingProxy = isRestartingProxy,
+                        currentTimeMillis = currentTimeMillis,
+                        recentActivity = recentActivity,
+                        showSectionMenu = showSectionMenu,
+                        onShowSectionMenu = { showSectionMenu = it },
+                        onAccounts = { prepareFor(FireVpnPendingSection.ACCOUNTS) },
+                        onAddAccount = { prepareFor(FireVpnPendingSection.ACCOUNTS, openSignIn = true) },
+                        onSettings = { prepareFor(FireVpnPendingSection.SETTINGS) },
+                        onActivity = { screen = FireVpnScreen.ACTIVITY },
+                        onTestConnection = ::runConnectionTest,
+                        onRestartProxy = ::restartProxy,
+                    )
+                    FireVpnScreen.ACCOUNTS -> FireVpnAccountsSection(
+                    snapshot = snapshot,
+                    isLoading = isLoading || accountActionInProgress,
+                    onBack = { screen = FireVpnScreen.HOME },
+                    onAdd = { prepareFor(FireVpnPendingSection.ACCOUNTS, openSignIn = true) },
+                    onActivate = { id -> runAccountAction { it.activateAccount(id) } },
+                    onEnable = { id, enabled -> runAccountAction { it.setAccountEnabled(id, enabled) } },
+                    onRefresh = { id -> runAccountAction { it.refreshAccount(id) } },
+                    onRemove = { id, label -> removeTarget = id to label },
+                    onMove = { id, delta ->
+                        val list = snapshot?.accounts.orEmpty().toMutableList()
+                        val from = list.indexOfFirst { it.id == id }
+                        val to = (from + delta).coerceIn(0, list.lastIndex)
+                        if (from >= 0 && to in list.indices && from != to) {
+                            val moved = list.removeAt(from)
+                            list.add(to, moved)
+                            runAccountAction { api -> api.setAccountOrder(list.map(FireVpnAccount::id)) }
+                        }
+                    },
+                    )
+                    FireVpnScreen.SETTINGS -> FireVpnSettingsSection(
+                    snapshot = snapshot,
+                    isLoading = isLoading || isApplyingLocation,
+                    onBack = { screen = FireVpnScreen.HOME },
+                    onSelect = ::applyLocation,
+                    onRefresh = { scope.launch { refreshSnapshot() } },
+                    )
+                    FireVpnScreen.ACTIVITY -> FireVpnActivitySection(
+                        recentActivity = recentActivity,
+                        onBack = { screen = FireVpnScreen.HOME },
+                    )
+                    FireVpnScreen.SIGN_IN -> Unit
+                }
+
+                if (error.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text(
-                            "Tap Add account to open the account page in your browser. Finish sign-in there, return to AXNG, then connect FireVPN.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            error,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp),
                         )
                     }
-                    OutlinedButton(
-                        onClick = { requestDashboard(FireVpnPendingAction.ACCOUNTS) },
-                        enabled = !isLoading,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Add / manage account")
+                }
+                if (isLoading && screen != FireVpnScreen.HOME) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        CircularProgressIndicator()
                     }
                 }
-            }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text("Server", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        snapshot?.let(::currentLocationLabel) ?: "Prepare FireVPN to load the server list",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    OutlinedButton(
-                        onClick = { requestDashboard(FireVpnPendingAction.SETTINGS) },
-                        enabled = !isLoading,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Server & settings")
-                    }
-                }
+                Spacer(Modifier.height(4.dp))
             }
         }
-
-        if (error.isNotBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    error,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
-        }
-        if (isLoading && !showServerSettings) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                CircularProgressIndicator()
-            }
-        }
-        Spacer(Modifier.height(4.dp))
     }
 
     if (showSwitchConfirmation) {
-        AlertDialog(
-            onDismissRequest = {
-                showSwitchConfirmation = false
-                pendingAction = null
-            },
-            title = { Text("Switch to FireVPN?") },
-            text = {
-                Text("Only one VPN can run at a time. Continuing will stop the current AXNG connection before FireVPN is prepared.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
+        MaterialTheme(colorScheme = fireVpnColorScheme) {
+            AlertDialog(
+                onDismissRequest = {
                     showSwitchConfirmation = false
-                    onPrepare()
-                }) { Text("Switch and continue") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showSwitchConfirmation = false
-                    pendingAction = null
-                }) { Text("Cancel") }
-            },
+                    pendingSection = null
+                    pendingSignIn = false
+                },
+                title = { Text("Switch connection?") },
+                text = {
+                    Text("AXNG and FireVPN cannot run together. To open FireVPN accounts or server settings, the current AXNG connection must stop first.")
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showSwitchConfirmation = false
+                        screen = when (pendingSection) {
+                            FireVpnPendingSection.ACCOUNTS -> FireVpnScreen.ACCOUNTS
+                            FireVpnPendingSection.SETTINGS -> FireVpnScreen.SETTINGS
+                            null -> FireVpnScreen.HOME
+                        }
+                        prepareRequested = true
+                        onPrepare()
+                    }) { Text("Stop AXNG and continue") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showSwitchConfirmation = false
+                        pendingSection = null
+                        pendingSignIn = false
+                    }) { Text("Cancel") }
+                },
+            )
+        }
+    }
+
+    removeTarget?.let { (id, label) ->
+        MaterialTheme(colorScheme = fireVpnColorScheme) {
+            AlertDialog(
+                onDismissRequest = { removeTarget = null },
+                title = { Text("Remove $label?") },
+                text = { Text("This account will be removed from this device.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        removeTarget = null
+                        runAccountAction { it.removeAccount(id) }
+                    }) { Text("Remove") }
+                },
+                dismissButton = { TextButton(onClick = { removeTarget = null }) { Text("Cancel") } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FireVpnHomeSection(
+    state: String,
+    snapshot: FireVpnDashboardSnapshot?,
+    isLoading: Boolean,
+    isTestingConnection: Boolean,
+    isRestartingProxy: Boolean,
+    currentTimeMillis: Long,
+    recentActivity: List<String>,
+    showSectionMenu: Boolean,
+    onShowSectionMenu: (Boolean) -> Unit,
+    onAccounts: () -> Unit,
+    onAddAccount: () -> Unit,
+    onSettings: () -> Unit,
+    onActivity: () -> Unit,
+    onTestConnection: () -> Unit,
+    onRestartProxy: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val activeAccountIndex = snapshot?.accounts?.indexOfFirst { it.active } ?: -1
+    val activeAccount = snapshot?.accounts?.getOrNull(activeAccountIndex)
+    val test = snapshot?.lastConnectionTest
+    val connected = state == FireVpnVpnService.STATE_CONNECTED
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Overview", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
+                Text("FireVPN · AXNG", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            Box {
+                OutlinedButton(
+                    onClick = { onShowSectionMenu(true) },
+                    shape = RoundedCornerShape(16.dp),
+                ) { Text("Menu  ⌄") }
+                DropdownMenu(expanded = showSectionMenu, onDismissRequest = { onShowSectionMenu(false) }) {
+                    DropdownMenuItem(
+                        text = { Text("Accounts") },
+                        onClick = { onShowSectionMenu(false); onAccounts() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Server & settings") },
+                        onClick = { onShowSectionMenu(false); onSettings() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Recent activity") },
+                        onClick = { onShowSectionMenu(false); onActivity() },
+                    )
+                }
+            }
+        }
+
+        FireVpnHeroCard(
+            state = state,
+            isLoading = isLoading,
+            accountCount = snapshot?.accountCount,
+            currentLocation = snapshot?.let(::currentLocationLabel) ?: "Choose a server in settings",
+            onAccounts = onAccounts,
+            onAddAccount = onAddAccount,
+            onTestConnection = onTestConnection,
+            onRestartProxy = onRestartProxy,
+            isTestingConnection = isTestingConnection,
+            isRestartingProxy = isRestartingProxy,
         )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FireVpnMetricCard(
+                title = "Active account",
+                value = when {
+                    snapshot == null -> "—"
+                    activeAccount == null -> if (snapshot.accountCount == 0) "Not added" else "Select one"
+                    activeAccount.status == "ready" && activeAccount.enabled -> "Ready"
+                    else -> accountStatusLabel(activeAccount)
+                },
+                details = when {
+                    activeAccountIndex >= 0 -> "Account ${activeAccountIndex + 1}"
+                    snapshot?.accountCount == 0 -> "Add an account to continue"
+                    else -> "Account status"
+                },
+                modifier = Modifier.weight(1f),
+                accent = colors.secondary,
+            )
+            FireVpnMetricCard(
+                title = "Latency",
+                value = test?.takeIf { it.ok }?.totalMs?.let { "$it ms" }
+                    ?: snapshot?.locations?.firstOrNull { it.code.equals(snapshot.selectedCountry, true) }
+                        ?.pingMs?.takeIf { it > 0 }?.let { "$it ms" }
+                    ?: "—",
+                details = if (test != null) "Connection test" else "Selected server delay",
+                modifier = Modifier.weight(1f),
+                accent = colors.tertiary,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FireVpnMetricCard(
+                title = "Speed",
+                value = if (snapshot == null) "—" else "↓ ${formatDataRate(snapshot.downloadRateBytesPerSecond)}",
+                details = if (snapshot == null) "Upload and download" else "↑ ${formatDataRate(snapshot.uploadRateBytesPerSecond)} upload",
+                modifier = Modifier.weight(1f),
+                accent = colors.primary,
+            )
+            val uptime = snapshot?.proxyStartedAtMillis?.let { formatElapsed(currentTimeMillis - it) }
+            FireVpnMetricCard(
+                title = "Uptime",
+                value = if (connected) uptime ?: "Starting" else "—",
+                details = if (connected) "Current session" else "Not connected",
+                modifier = Modifier.weight(1f),
+                accent = colors.secondary,
+            )
+        }
+
+        FireVpnPanel {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                BoxIcon(active = activeAccount?.active == true && activeAccount.enabled)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Account management", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                    Text(
+                        when {
+                            snapshot == null -> "Account status appears after service setup."
+                            snapshot.accountCount == 0 -> "No account yet. Add one here in AXNG to get started."
+                            snapshot.needsAccountAttention -> "Sign in or activate an account before connecting."
+                            else -> "Your account is ready to use."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    snapshot?.accountCount?.toString() ?: "—",
+                    color = colors.secondary,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            }
+            Button(
+                onClick = if (snapshot == null || snapshot.accountCount == 0) onAddAccount else onAccounts,
+                enabled = !isLoading,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (snapshot == null) "Set up account" else if (snapshot.accountCount == 0) "Add account" else "Manage accounts")
+            }
+        }
+
+        FireVpnPanel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Connection test", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                    Text(
+                        test?.let { if (it.ok) "Last result · Passed" else "Last result · Needs attention" }
+                            ?: "Check tunnel, TLS, and response timing",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    test?.takeIf { it.ok }?.totalMs?.let { "$it ms" } ?: "—",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = colors.tertiary,
+                )
+            }
+            if (test == null) {
+                Text(
+                    "Connect first, then run a test to see current timing details.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FireVpnStageChip("Tunnel", test.tunnelMs, colors.primary, Modifier.weight(1f))
+                    FireVpnStageChip("TLS", test.tlsMs, colors.tertiary, Modifier.weight(1f))
+                    FireVpnStageChip("Response", test.responseMs, colors.secondary, Modifier.weight(1f))
+                }
+                if (test.httpStatus > 0) {
+                    Text("HTTP ${test.httpStatus}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+
+        FireVpnPanel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Proxy", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                FireVpnStatusBadge(state = state, isLoading = isLoading)
+            }
+            FireVpnDetailRow("Server", snapshot?.let(::currentLocationLabel) ?: "Not selected")
+            FireVpnDetailRow("Transport", snapshot?.proxyTransport?.ifBlank { "Not available" } ?: "Not available")
+            FireVpnDetailRow(
+                "Account time",
+                snapshot?.passSecondsUntilRenewal?.takeIf { it > 0 }?.let(::formatDurationSeconds) ?: "Not available",
+            )
+            OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) {
+                Text("Server & settings")
+            }
+        }
+
+        FireVpnPanel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Recent activity", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                TextButton(onClick = onActivity) { Text("View all") }
+            }
+            if (recentActivity.isEmpty()) {
+                Text("Connection and account actions will appear here.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            } else {
+                recentActivity.take(3).forEach { entry ->
+                    Text(entry, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FireVpnHeroCard(
+    state: String,
+    isLoading: Boolean,
+    accountCount: Int?,
+    currentLocation: String,
+    onAccounts: () -> Unit,
+    onAddAccount: () -> Unit,
+    onTestConnection: () -> Unit,
+    onRestartProxy: () -> Unit,
+    isTestingConnection: Boolean,
+    isRestartingProxy: Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    val connected = state == FireVpnVpnService.STATE_CONNECTED
+    val shape = RoundedCornerShape(28.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF251849), Color(0xFF171F37), Color(0xFF10332E)),
+                ),
+            )
+            .border(1.dp, colors.primary.copy(alpha = 0.35f), shape),
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(150.dp)
+                .background(Color(0x2239D7AA), CircleShape),
+        )
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (connected) "PROTECTED CONNECTION" else "FIREVPN CONNECTION",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = colors.secondary,
+                    modifier = Modifier.weight(1f),
+                )
+                FireVpnStatusBadge(state = state, isLoading = isLoading)
+            }
+            Text(
+                when {
+                    connected -> "Connected"
+                    state == FireVpnVpnService.STATE_CONNECTING || state == FireVpnVpnService.STATE_STARTING -> "Connecting…"
+                    accountCount == null -> "Set up FireVPN in AXNG"
+                    accountCount == 0 -> "Add an account to get started"
+                    state == FireVpnVpnService.STATE_ERROR -> "Connection needs attention"
+                    else -> "Ready when you are"
+                },
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            )
+            Text(currentLocation, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            if (!connected && accountCount == null) {
+                Text(
+                    "Start by adding and verifying an account here in the app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                Button(
+                    onClick = onAddAccount,
+                    enabled = !isLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.secondary, contentColor = colors.onSecondary),
+                ) { Text("Set up account") }
+            } else if (!connected && accountCount == 0) {
+                Text(
+                    "Add and verify an account inside AXNG, then return here to connect.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                Button(
+                    onClick = onAddAccount,
+                    enabled = !isLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.secondary, contentColor = colors.onSecondary),
+                ) { Text("Add account") }
+            } else if (!connected) {
+                OutlinedButton(onClick = onAccounts, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
+                    Text("Check account")
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onTestConnection,
+                        enabled = !isTestingConnection && !isRestartingProxy,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.secondary, contentColor = colors.onSecondary),
+                    ) { Text(if (isTestingConnection) "Testing…" else "Test connection") }
+                    OutlinedButton(
+                        onClick = onRestartProxy,
+                        enabled = !isRestartingProxy && !isTestingConnection,
+                        modifier = Modifier.weight(1f),
+                    ) { Text(if (isRestartingProxy) "Restarting…" else "Restart") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FireVpnMetricCard(
+    title: String,
+    value: String,
+    details: String,
+    modifier: Modifier = Modifier,
+    accent: Color,
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Card(
+        modifier = modifier.border(1.dp, accent.copy(alpha = 0.23f), shape),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun FireVpnStatusBadge(state: String, isLoading: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val active = state == FireVpnVpnService.STATE_CONNECTED
+    val pending = state == FireVpnVpnService.STATE_CONNECTING || state == FireVpnVpnService.STATE_STARTING
+    val accent = if (active) colors.secondary else if (pending) colors.tertiary else colors.onSurfaceVariant
+    Surface(color = accent.copy(alpha = 0.14f), shape = CircleShape) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(7.dp).background(accent, CircleShape))
+            Text(connectionStatusText(state, isLoading), style = MaterialTheme.typography.labelSmall, color = accent)
+        }
+    }
+}
+
+@Composable
+private fun FireVpnStageChip(title: String, millis: Long, accent: Color, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        color = accent.copy(alpha = 0.1f),
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 9.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text("${millis} ms", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = accent, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun FireVpnDetailRow(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun FireVpnActivitySection(recentActivity: List<String>, onBack: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SubsectionHeader(title = "Recent activity", onBack = onBack)
+        FireVpnPanel {
+            if (recentActivity.isEmpty()) {
+                Text("There is no recent activity yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                recentActivity.forEachIndexed { index, event ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.size(8.dp).background(if (index == 0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary, CircleShape))
+                        Text(event, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatDataRate(bytesPerSecond: Long): String = when {
+    bytesPerSecond >= 1_000_000 -> String.format(Locale.getDefault(), "%.1f MB/s", bytesPerSecond / 1_000_000.0)
+    bytesPerSecond >= 1_000 -> String.format(Locale.getDefault(), "%.0f KB/s", bytesPerSecond / 1_000.0)
+    else -> "$bytesPerSecond B/s"
+}
+
+private fun formatElapsed(milliseconds: Long): String {
+    val totalSeconds = (milliseconds.coerceAtLeast(0) / 1_000)
+    val hours = totalSeconds / 3_600
+    val minutes = (totalSeconds % 3_600) / 60
+    val seconds = totalSeconds % 60
+    return when {
+        hours > 0 -> "${hours}h ${minutes}m"
+        minutes > 0 -> "${minutes}m ${seconds}s"
+        else -> "${seconds}s"
+    }
+}
+
+private fun formatDurationSeconds(seconds: Long): String {
+    val hours = seconds / 3_600
+    val minutes = (seconds % 3_600) / 60
+    return when {
+        hours > 0 -> "${hours}h ${minutes}m"
+        minutes > 0 -> "${minutes}m"
+        else -> "${seconds}s"
+    }
+}
+
+@Composable
+private fun FireVpnAccountsSection(
+    snapshot: FireVpnDashboardSnapshot?,
+    isLoading: Boolean,
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    onActivate: (String) -> Unit,
+    onEnable: (String, Boolean) -> Unit,
+    onRefresh: (String) -> Unit,
+    onRemove: (String, String) -> Unit,
+    onMove: (String, Int) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SubsectionHeader(title = "Accounts", onBack = onBack)
+        if (snapshot == null || snapshot.accounts.isEmpty()) {
+            FireVpnPanel {
+                Text("No account has been added yet.", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Add an account to use FireVPN. The account page and verification steps open inside AXNG, not in an external browser.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(onClick = onAdd, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
+                    Text("Add account")
+                }
+            }
+        } else {
+            snapshot.accounts.forEachIndexed { index, account ->
+                FireVpnAccountCard(
+                    index = index,
+                    account = account,
+                    isLoading = isLoading,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < snapshot.accounts.lastIndex,
+                    onActivate = { onActivate(account.id) },
+                    onEnable = { enabled -> onEnable(account.id, enabled) },
+                    onRefresh = { onRefresh(account.id) },
+                    onRemove = { onRemove(account.id, "Account ${index + 1}") },
+                    onMoveUp = { onMove(account.id, -1) },
+                    onMoveDown = { onMove(account.id, 1) },
+                )
+            }
+            OutlinedButton(onClick = onAdd, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
+                Text("Add another account")
+            }
+        }
+    }
+}
+
+@Composable
+private fun FireVpnAccountCard(
+    index: Int,
+    account: FireVpnAccount,
+    isLoading: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onActivate: () -> Unit,
+    onEnable: (Boolean) -> Unit,
+    onRefresh: () -> Unit,
+    onRemove: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+) {
+    FireVpnPanel {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BoxIcon(active = account.active)
+            Column(Modifier.weight(1f)) {
+                Text("Account ${index + 1}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text(accountStatusLabel(account), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (account.active) Text("Active", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Enabled", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Switch(checked = account.enabled, onCheckedChange = onEnable, enabled = !isLoading)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = onActivate, enabled = !account.active && account.enabled && !isLoading, modifier = Modifier.weight(1f)) {
+                Text(if (account.active) "Selected" else "Make active")
+            }
+            OutlinedButton(onClick = onRefresh, enabled = !isLoading, modifier = Modifier.weight(1f)) { Text("Refresh") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            TextButton(onClick = onMoveUp, enabled = canMoveUp && !isLoading) { Text("Move up") }
+            TextButton(onClick = onMoveDown, enabled = canMoveDown && !isLoading) { Text("Move down") }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onRemove, enabled = !isLoading) { Text("Remove") }
+        }
+    }
+}
+
+@Composable
+private fun FireVpnSettingsSection(
+    snapshot: FireVpnDashboardSnapshot?,
+    isLoading: Boolean,
+    onBack: () -> Unit,
+    onSelect: (String) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SubsectionHeader(title = "Server & settings", onBack = onBack)
+        FireVpnPanel {
+            Text("Current selection", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text(
+                snapshot?.let(::currentLocationLabel) ?: "Loading server preferences…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Choose a recommended location, the lowest measured delay, or a server from the full list.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (snapshot == null) {
+            FireVpnPanel {
+                Text("The server list is not available yet.")
+                OutlinedButton(onClick = onRefresh, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (isLoading) "Loading…" else "Refresh server list")
+                }
+            }
+        } else {
+            ServerSelectionCard(snapshot, isLoading, onSelect)
+        }
     }
 }
 
@@ -381,63 +1089,57 @@ private fun ServerSelectionCard(
     onSelect: (String) -> Unit,
 ) {
     val mode = fireVpnSelectionMode(snapshot.selectedCountry)
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Automatic", style = MaterialTheme.typography.titleMedium)
-            FireVpnSelectionRow(
-                title = "Recommended location",
-                subtitle = "Let FireVPN use its recommended location",
-                selected = mode == FireVpnSelectionMode.RECOMMENDED,
-                enabled = !isApplying,
-                onClick = { onSelect("") },
-            )
-            FireVpnSelectionRow(
-                title = "Fastest location",
-                subtitle = "Automatically use the location with the best measured delay",
-                selected = mode == FireVpnSelectionMode.FASTEST,
-                enabled = !isApplying,
-                onClick = { onSelect("fastest") },
-            )
-        }
+    FireVpnPanel {
+        Text("Automatic", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+        FireVpnSelectionRow(
+            title = "Recommended",
+            subtitle = "Use the provider's recommended server",
+            selected = mode == FireVpnSelectionMode.RECOMMENDED,
+            enabled = !isApplying,
+            onClick = { onSelect("") },
+        )
+        FireVpnSelectionRow(
+            title = "Fastest",
+            subtitle = "Automatically choose the lowest measured delay",
+            selected = mode == FireVpnSelectionMode.FASTEST,
+            enabled = !isApplying,
+            onClick = { onSelect("fastest") },
+        )
     }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Manual location", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Choose a location to keep as your selection.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val manualLocations = snapshot.locations.filterNot(FireVpnLocation::recommended)
-            if (manualLocations.isEmpty()) {
-                Text("No manual locations are available yet.", modifier = Modifier.padding(top = 8.dp))
-            } else {
-                manualLocations.forEach { location ->
-                    val detail = buildString {
-                        if (location.city.isNotBlank()) append(location.city)
-                        if (location.pingMs > 0) {
+    FireVpnPanel {
+        Text("All servers", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+        if (snapshot.locations.isEmpty()) {
+            Text("No server locations are available right now.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            snapshot.locations.forEach { location ->
+                val subtitle = buildString {
+                    if (location.city.isNotBlank()) append(location.city)
+                    when {
+                        location.pingMs > 0 -> {
                             if (isNotEmpty()) append(" · ")
                             append(location.pingMs).append(" ms")
-                        } else if (location.pingError.isNotBlank()) {
+                        }
+                        location.pingError.isNotBlank() -> {
                             if (isNotEmpty()) append(" · ")
                             append("Delay unavailable")
-                        } else {
-                            if (isNotEmpty()) append(" · ")
-                            append("Delay not measured")
                         }
                     }
-                    FireVpnSelectionRow(
-                        title = location.name,
-                        subtitle = detail,
-                        selected = mode == FireVpnSelectionMode.MANUAL &&
-                            snapshot.selectedCountry.equals(location.code, ignoreCase = true),
-                        enabled = !isApplying,
-                        onClick = { onSelect(location.code) },
-                    )
+                    if (location.recommended) {
+                        if (isNotEmpty()) append(" · ")
+                        append("Recommended")
+                    }
                 }
+                FireVpnSelectionRow(
+                    title = if (location.city.isBlank()) location.name else "${location.name} · ${location.city}",
+                    subtitle = subtitle,
+                    selected = mode == FireVpnSelectionMode.MANUAL &&
+                        snapshot.selectedCountry.equals(location.code, ignoreCase = true),
+                    enabled = !isApplying,
+                    onClick = { onSelect(location.code) },
+                )
             }
         }
+        if (isApplying) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
     }
 }
 
@@ -450,50 +1152,87 @@ private fun FireVpnSelectionRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = onClick, enabled = enabled)
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle.isNotBlank()) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+@Composable
+private fun SubsectionHeader(title: String, onBack: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(
+            onClick = onBack,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceVariant, contentColor = colors.primary),
+        ) { Text("‹ Back") }
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
+            Text("FireVPN · AXNG", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun FireVpnPanel(content: @Composable Column.() -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    val colors = MaterialTheme.colorScheme
+    Card(
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
+        shape = shape,
+        modifier = Modifier.fillMaxWidth().border(1.dp, colors.outlineVariant, shape),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp), content = content)
+    }
+}
+
+@Composable
+private fun BoxIcon(active: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val accent = if (active) colors.secondary else colors.primary
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = 0.18f),
+        modifier = Modifier.size(46.dp).border(1.dp, accent.copy(alpha = 0.65f), CircleShape),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_shield_24dp),
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.padding(11.dp),
+        )
     }
 }
 
 private fun connectionStatusText(state: String, isLoading: Boolean): String = when (state) {
     FireVpnVpnService.STATE_CONNECTED -> "Connected"
     FireVpnVpnService.STATE_CONNECTING -> "Connecting…"
-    FireVpnVpnService.STATE_STARTING -> "Preparing FireVPN…"
+    FireVpnVpnService.STATE_STARTING -> "Preparing connection…"
     FireVpnVpnService.STATE_STOPPING -> "Disconnecting…"
-    FireVpnVpnService.STATE_ERROR -> "FireVPN needs attention"
-    FireVpnVpnService.STATE_READY -> if (isLoading) "Checking account and server settings…" else "Ready to connect"
+    FireVpnVpnService.STATE_ERROR -> "Needs attention"
+    FireVpnVpnService.STATE_READY -> if (isLoading) "Checking account and server…" else "Ready to connect"
     else -> "Not connected"
 }
 
-private fun connectionActionText(state: String): String = when (state) {
-    FireVpnVpnService.STATE_STARTING -> "Preparing…"
-    FireVpnVpnService.STATE_CONNECTING -> "Connecting…"
-    else -> "Disconnecting…"
-}
-
-private fun accountStatusText(snapshot: FireVpnDashboardSnapshot?): String = when {
-    snapshot == null -> "Account status has not been checked yet."
-    snapshot.accountCount == 0 -> "No account is connected."
-    snapshot.needsAccountAttention -> "An account needs sign-in or activation."
-    else -> "${snapshot.accountCount} account${if (snapshot.accountCount == 1) "" else "s"} available."
+private fun accountStatusLabel(account: FireVpnAccount): String = when {
+    !account.enabled -> "Disabled"
+    account.status == "reauth_required" || account.reasonCode == "not_entitled" -> "Sign-in required"
+    account.status == "ready" -> "Ready"
+    account.status.isBlank() -> "Status not available"
+    else -> account.status.replace('_', ' ').replaceFirstChar(Char::uppercase)
 }
 
 private fun currentLocationLabel(snapshot: FireVpnDashboardSnapshot): String = when (
     fireVpnSelectionMode(snapshot.selectedCountry)
 ) {
-    FireVpnSelectionMode.RECOMMENDED -> "Automatic · recommended location"
-    FireVpnSelectionMode.FASTEST -> "Automatic · fastest location"
+    FireVpnSelectionMode.RECOMMENDED -> "Automatic · recommended"
+    FireVpnSelectionMode.FASTEST -> "Automatic · fastest"
     FireVpnSelectionMode.MANUAL -> snapshot.locations
         .firstOrNull { it.code.equals(snapshot.selectedCountry, ignoreCase = true) }
         ?.let { if (it.city.isBlank()) it.name else "${it.name} · ${it.city}" }

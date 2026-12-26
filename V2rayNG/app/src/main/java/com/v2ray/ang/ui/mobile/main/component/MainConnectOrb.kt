@@ -45,6 +45,7 @@ import kotlin.math.sin
 fun MainConnectOrb(
     isRunning: Boolean,
     onToggle: () -> Unit,
+    actionLabel: String? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
@@ -59,7 +60,8 @@ fun MainConnectOrb(
         animationSpec = infiniteRepeatable(tween(if (isRunning) 6000 else 16000, easing = LinearEasing), RepeatMode.Restart),
         label = "orbPhase"
     )
-    val description = if (isRunning) "Disconnect" else "Tap to connect"
+    val description = actionLabel?.takeIf(String::isNotBlank)
+        ?: if (isRunning) "Disconnect" else "Tap to connect"
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -111,7 +113,12 @@ fun MainConnectOrb(
                     tint = Color.White,
                     modifier = Modifier.size(44.dp)
                 )
-                Text(text = description, color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
+                Text(
+                    text = description,
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = if (description.length > 13) 9.sp else 11.sp,
+                    maxLines = 1,
+                )
             }
         }
     }

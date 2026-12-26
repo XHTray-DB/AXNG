@@ -31,6 +31,7 @@ import com.v2ray.ang.ui.mobile.SettingsActivity
 import com.v2ray.ang.ui.mobile.SubSettingActivity
 import com.v2ray.ang.ui.mobile.UserAssetActivity
 import com.v2ray.ang.ui.mobile.base.HelperBaseComponentActivity
+import com.v2ray.ang.ui.mobile.main.component.MainConnectionEngine
 import com.v2ray.ang.ui.mobile.main.component.MainDestination
 import com.v2ray.ang.ui.mobile.main.component.MainScreen
 import com.v2ray.ang.ui.mobile.server.ProfileEditorResult
@@ -51,6 +52,7 @@ import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.MainViewModel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -130,7 +132,15 @@ open class MainActivity : HelperBaseComponentActivity() {
         onAction: (MainAction) -> Unit,
         onNavigate: (MainDestination) -> Unit
     ) {
-        MainScreen(mainViewModel, onAction, onNavigate, ::prepareFireVpn, ::connectFireVpn, ::disconnectFireVpn)
+        MainScreen(
+            mainViewModel,
+            onAction,
+            onNavigate,
+            ::prepareFireVpn,
+            ::connectFireVpn,
+            ::disconnectFireVpn,
+            ::toggleConnection,
+        )
     }
 
     private fun handleMainAction(action: MainAction) {
@@ -180,6 +190,52 @@ open class MainActivity : HelperBaseComponentActivity() {
             LauncherManager.stopService(this)
         } else {
             requestServiceStart()
+        }
+    }
+
+    private fun toggleConnection(engine: MainConnectionEngine) {
+        when (engine) {
+            MainConnectionEngine.FIREVPN -> {
+                val state = FireVpnVpnService.readPersistedState(this)
+                when (state) {
+                    FireVpnVpnService.STATE_CONNECTED,
+                    FireVpnVpnService.STATE_CONNECTING,
+                    FireVpnVpnService.STATE_STARTING,
+                    -> disconnectFireVpn()
+                    FireVpnVpnService.STATE_STOPPING -> Unit
+                    else -> connectFireVpn()
+                }
+            }
+
+            MainConnectionEngine.XRAY -> lifecycleScope.launch {
+                if (mainViewModel.uiState.value.isRunning) {
+                    LauncherManager.stopService(this@MainActivity)
+                    return@launch
+                }
+                if (FireVpnVpnService.readPersistedState(this@MainActivity) != FireVpnVpnService.STATE_STOPPED) {
+                    runCatching {
+                        ContextCompat.startForegroundService(
+                            this@MainActivity,
+                            Intent(this@MainActivity, FireVpnVpnService::class.java)
+                                .setAction(FireVpnVpnService.ACTION_STOP),
+                        )
+                    }.onFailure {
+                        toast(it.message ?: "FireVPN could not be stopped")
+                        return@launch
+                    }
+                    val stopped = withTimeoutOrNull(15_000) {
+                        while (FireVpnVpnService.readPersistedState(this@MainActivity) != FireVpnVpnService.STATE_STOPPED) {
+                            delay(100)
+                        }
+                        true
+                    }
+                    if (stopped != true) {
+                        toast("FireVPN did not stop; Xray was not started")
+                        return@launch
+                    }
+                }
+                requestServiceStart()
+            }
         }
     }
 

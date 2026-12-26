@@ -1,5 +1,9 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,9 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
@@ -50,13 +58,22 @@ fun MainScreen(
     onFireVpnPrepare: () -> Unit,
     onFireVpnConnect: () -> Unit,
     onFireVpnDisconnect: () -> Unit,
+    onToggleConnection: (MainConnectionEngine) -> Unit,
 ) {
+    val context = LocalContext.current
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val groups = uiState.groups
     val isLoading by mainViewModel.isLoading.collectAsStateWithLifecycle()
     val isRunning = uiState.isRunning
     val speed by mainViewModel.speed.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(MAIN_TAB_HOME) }
+    var fireVpnState by remember(context) {
+        mutableStateOf(FireVpnVpnService.readPersistedState(context))
+    }
+    var selectedEngine by rememberSaveable {
+        mutableStateOf(mainConnectionEngineFromPreference(MmkvManager.decodeSettingsString(PREF_CONNECTION_ENGINE)))
+    }
+    var fireVpnConnectRequested by remember { mutableStateOf(false) }
     var showWelcome by remember {
         mutableStateOf(!MmkvManager.decodeSettingsBool("pref_axng_welcome_seen"))
     }
@@ -65,6 +82,24 @@ fun MainScreen(
     val doubleColumnDisplay = uiState.doubleColumnDisplay
     val confirmRemove = uiState.confirmRemove
     val shareQRCodeBitmap = uiState.shareQRCodeBitmap
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                if (intent.action == FireVpnVpnService.ACTION_STATE) {
+                    fireVpnState = intent.getStringExtra(FireVpnVpnService.EXTRA_STATE)
+                        ?: FireVpnVpnService.readPersistedState(context)
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(FireVpnVpnService.ACTION_STATE),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose { context.unregisterReceiver(receiver) }
+    }
 
     val isDarkTheme = LocalDarkTheme.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -278,9 +313,26 @@ fun MainScreen(
                         upBytesPerSec = speed.up,
                         downBytesPerSec = speed.down,
                         bottomInset = bottomBarHeight,
-                        onToggle = { onAction(MainAction.ToggleService) },
+                        fireVpnState = fireVpnState,
+                        selectedEngine = selectedEngine,
+                        onSelectEngine = { engine ->
+                            selectedEngine = engine
+                            MmkvManager.encodeSettings(PREF_CONNECTION_ENGINE, engine.preferenceValue)
+                        },
+                        onToggle = {
+                            if (selectedEngine == MainConnectionEngine.FIREVPN &&
+                                !mainConnectionEngineIsActive(selectedEngine, isRunning, fireVpnState)
+                            ) {
+                                fireVpnConnectRequested = true
+                                tab = MAIN_TAB_FIREVPN
+                            } else {
+                                onToggleConnection(selectedEngine)
+                            }
+                        },
                         onTest = { onAction(MainAction.TestCurrentServer) },
-                        onOpenServers = { tab = MAIN_TAB_SERVERS },
+                        onOpenServers = {
+                            tab = if (selectedEngine == MainConnectionEngine.XRAY) MAIN_TAB_SERVERS else MAIN_TAB_FIREVPN
+                        },
                         onProClick = { onNavigate(MainDestination.About) },
                         modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
                     )
@@ -292,6 +344,8 @@ fun MainScreen(
                         onConnect = onFireVpnConnect,
                         onDisconnect = onFireVpnDisconnect,
                         bottomInset = bottomBarHeight,
+                        connectRequest = fireVpnConnectRequested,
+                        onConnectRequestConsumed = { fireVpnConnectRequested = false },
                         modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
                     )
                 }
@@ -314,3 +368,5 @@ fun MainScreen(
     }
     }
 }
+
+private const val PREF_CONNECTION_ENGINE = "pref_axng_connection_engine"

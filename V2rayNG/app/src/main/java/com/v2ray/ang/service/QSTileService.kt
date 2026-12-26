@@ -1,6 +1,7 @@
 package com.v2ray.ang.service
 
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -34,6 +35,14 @@ class QSTileService : TileService() {
     fun setState(state: Int) {
         xrayRunning = state == Tile.STATE_ACTIVE
         updateTileState()
+        requestTileRefresh()
+    }
+
+    private fun requestTileRefresh() {
+        TileService.requestListeningState(
+            applicationContext,
+            ComponentName(applicationContext, QSTileService::class.java),
+        )
     }
 
     private fun updateTileState() {
@@ -113,6 +122,7 @@ class QSTileService : TileService() {
                 context?.fireVpnState = intent.getStringExtra(FireVpnVpnService.EXTRA_STATE)
                     ?: FireVpnVpnService.STATE_STOPPED
                 context?.updateTileState()
+                context?.requestTileRefresh()
                 return
             }
             when (intent?.getIntExtra("key", 0)) {

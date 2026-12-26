@@ -55,6 +55,9 @@ fun MainHome(
     upBytesPerSec: Long,
     downBytesPerSec: Long,
     bottomInset: Dp,
+    fireVpnState: String,
+    selectedEngine: MainConnectionEngine,
+    onSelectEngine: (MainConnectionEngine) -> Unit,
     onToggle: () -> Unit,
     onTest: () -> Unit,
     onOpenServers: () -> Unit,
@@ -93,9 +96,34 @@ fun MainHome(
             onTest()
         }
     }
-    val serverName = profile?.remarks.orEmpty().ifEmpty { "No server selected" }
-    val ipText = exitIpForDisplay(isRunning, exitInfo?.ipAddress)
+    val serverName = if (selectedEngine == MainConnectionEngine.XRAY) {
+        profile?.remarks.orEmpty().ifEmpty { "No server selected" }
+    } else {
+        "FireVPN"
+    }
+    val ipText = exitIpForDisplay(isRunning && selectedEngine == MainConnectionEngine.XRAY, exitInfo?.ipAddress)
+    val homeStatusText = when {
+        selectedEngine == MainConnectionEngine.XRAY -> displayText
+        isRunning -> "Xray is active; tap to switch to FireVPN."
+        fireVpnState == "connected" -> "FireVPN is connected."
+        fireVpnState == "connecting" || fireVpnState == "starting" -> "FireVPN is connecting…"
+        fireVpnState == "ready" -> "FireVPN is ready to connect."
+        fireVpnState == "error" -> "FireVPN needs attention. Open its tab for details."
+        else -> "FireVPN is not connected."
+    }
     val cardShape = RoundedCornerShape(24.dp)
+    val fireVpnActive = fireVpnState == "connected" || fireVpnState == "connecting" ||
+        fireVpnState == "starting" || fireVpnState == "stopping"
+    val activeEngine = when {
+        isRunning -> MainConnectionEngine.XRAY
+        fireVpnActive -> MainConnectionEngine.FIREVPN
+        else -> null
+    }
+    val actionLabel = when {
+        activeEngine == null -> "Connect"
+        activeEngine == selectedEngine -> "Disconnect"
+        else -> "Switch to ${selectedEngine.label}"
+    }
 
     Column(
         modifier = modifier
@@ -107,7 +135,7 @@ fun MainHome(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            MainStatusHeader(isRunning = isRunning, modifier = Modifier.weight(1f))
+            MainStatusHeader(isRunning = activeEngine != null, modifier = Modifier.weight(1f))
             ProBadge(onClick = onProClick)
         }
         Spacer(Modifier.height(10.dp))
@@ -124,14 +152,28 @@ fun MainHome(
         ) {
             val orbSize = minOf(maxWidth, maxHeight, 320.dp)
             MainConnectOrb(
-                isRunning = isRunning,
+                isRunning = activeEngine != null,
                 onToggle = onToggle,
+                actionLabel = actionLabel,
                 modifier = Modifier.size(orbSize)
             )
         }
 
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "Connect using",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+            )
+            MainEngineSelector(selected = selectedEngine, onSelect = onSelectEngine)
+        }
+
         Text(
-            text = displayText,
+            text = homeStatusText,
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -140,7 +182,7 @@ fun MainHome(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onTest)
+                .clickable(enabled = selectedEngine == MainConnectionEngine.XRAY && isRunning, onClick = onTest)
                 .padding(vertical = 6.dp)
         )
         Spacer(Modifier.height(8.dp))
@@ -185,7 +227,7 @@ fun MainHome(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Select server",
+                        text = if (selectedEngine == MainConnectionEngine.XRAY) "Select Xray server" else "Open FireVPN server settings",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
@@ -193,24 +235,78 @@ fun MainHome(
                 Text(text = "›", style = MaterialTheme.typography.headlineMedium, color = colors.onSurfaceVariant)
             }
             Spacer(Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("Latency", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                    Text(
-                        text = if (delayMs > 0L) "$delayMs MS" else "—",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.secondary
-                    )
+            if (selectedEngine == MainConnectionEngine.XRAY) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("Latency", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(
+                            text = if (delayMs > 0L) "$delayMs MS" else "—",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.secondary
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Exit IP", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(
+                            text = ipText.ifEmpty { "—" },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("Exit IP", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                    Text(
-                        text = ipText.ifEmpty { "—" },
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            } else {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("Connection", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(
+                            text = if (fireVpnActive) "Active" else "Not connected",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (fireVpnActive) colors.secondary else colors.onSurface,
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Server options", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text("Recommended · Fastest · Manual", style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainEngineSelector(
+    selected: MainConnectionEngine,
+    onSelect: (MainConnectionEngine) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surfaceContainer)
+            .border(1.dp, colors.outlineVariant, shape)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        MainConnectionEngine.entries.forEach { engine ->
+            val isSelected = engine == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isSelected) colors.primary else Color.Transparent)
+                    .clickable { onSelect(engine) }
+                    .padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = engine.label,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                )
             }
         }
     }
