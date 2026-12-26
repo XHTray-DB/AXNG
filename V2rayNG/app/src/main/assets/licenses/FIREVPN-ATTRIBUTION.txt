@@ -1,0 +1,13 @@
+FireVPN tab — upstream attribution
+
+This application integrates the Android mobile core and dashboard from Arman VPN Client:
+https://github.com/armanlife/arman-vpn-client
+
+Upstream source pinned for this integration: commit dd90ff99e4e2aa3006154ef12a37e58cc0629689.
+The upstream project is licensed under GNU General Public License version 3.0; see FIREVPN-GPL-3.0.txt.
+
+The integrated upstream describes itself as an unofficial Firefox Account client. It is independent of, and is not made, owned, sponsored, endorsed by, or affiliated with Mozilla. Firefox and Mozilla are trademarks of the Mozilla Foundation.
+
+The FireVPN tab name and the upstream fox artwork are retained as attribution to the requested upstream integration. No separate artwork license was found in the inspected source repository; the artwork is distributed with the upstream project's GPL-3.0 source tree.
+
+The Android tunnel library is HevSocks5Tunnel by hev and is separately identified in the accompanying Hev license notices. AXNG's existing Xray, Aether, and Hev components remain separate integrations.

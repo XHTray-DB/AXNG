@@ -7,8 +7,10 @@ import android.os.IBinder
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.contracts.ServiceControl
 import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.core.VpnEngineLock
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.NotificationManager
+import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.root.RootProxyManager
 import com.v2ray.ang.root.RootTcpSpoofingManager
 import com.v2ray.ang.util.LogUtil
@@ -41,7 +43,16 @@ class CoreRootService : Service(), ServiceControl {
         ensureForeground = { NotificationManager.ensureForeground() },
         isCoreRunning = { CoreServiceManager.isRunning() },
         startCoreLoop = {
-            RootTcpSpoofingManager.enable(this@CoreRootService) && CoreServiceManager.startCoreLoop(null)
+            if (!VpnEngineLock.tryAcquire(this@CoreRootService, VpnEngineLock.OWNER_XRAY)) {
+                val message = "FireVPN is active; stop it before starting AXNG."
+                MessageHelper.sendMsg2UI(this@CoreRootService, AppConfig.MSG_STATE_START_FAILURE, message)
+                NotificationManager.cancelNotification()
+                false
+            } else if (!RootTcpSpoofingManager.enable(this@CoreRootService)) {
+                false
+            } else {
+                CoreServiceManager.startCoreLoop(null)
+            }
         },
         startRootProxy = { RootProxyManager.start(this) },
         stopRootProxy = { RootProxyManager.stop(this) },

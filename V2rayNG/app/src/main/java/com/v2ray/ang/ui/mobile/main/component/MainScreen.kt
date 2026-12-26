@@ -47,6 +47,8 @@ fun MainScreen(
     mainViewModel: MainViewModel,
     onAction: (MainAction) -> Unit,
     onNavigate: (MainDestination) -> Unit,
+    onFireVpnConnect: () -> Unit,
+    onFireVpnDisconnect: () -> Unit,
 ) {
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val groups = uiState.groups
@@ -279,6 +281,14 @@ fun MainScreen(
                         onTest = { onAction(MainAction.TestCurrentServer) },
                         onOpenServers = { tab = MAIN_TAB_SERVERS },
                         onProClick = { onNavigate(MainDestination.About) },
+                        modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
+                    )
+                }
+                if (tab == MAIN_TAB_FIREVPN) {
+                    FireVpnTab(
+                        onConnect = onFireVpnConnect,
+                        onDisconnect = onFireVpnDisconnect,
+                        bottomInset = bottomBarHeight,
                         modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
                     )
                 }

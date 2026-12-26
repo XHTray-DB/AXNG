@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,9 +31,10 @@ import com.v2ray.ang.R
 
 const val MAIN_TAB_HOME = 0
 const val MAIN_TAB_SERVERS = 1
+const val MAIN_TAB_FIREVPN = 2
 
 /**
- * Floating rounded navigation bar: Home, Servers (local tabs) and shortcuts to Routing and Settings.
+ * Floating rounded navigation bar: Home, Servers, FireVPN and shortcuts to Routing and Settings.
  * The selected tab gets a glowing round highlight.
  */
 @Composable
@@ -60,6 +62,7 @@ fun MainNavBar(
     ) {
         NavItem(R.drawable.ic_home_24dp, "Home", selectedTab == MAIN_TAB_HOME) { onSelectTab(MAIN_TAB_HOME) }
         NavItem(R.drawable.ic_globe_24dp, "Servers", selectedTab == MAIN_TAB_SERVERS) { onSelectTab(MAIN_TAB_SERVERS) }
+        NavItem(R.drawable.firevpn_logo, "FireVPN", selectedTab == MAIN_TAB_FIREVPN) { onSelectTab(MAIN_TAB_FIREVPN) }
         NavItem(MainDestination.Routing.iconRes, "Routing", false) { onNavigate(MainDestination.Routing) }
         NavItem(MainDestination.Settings.iconRes, "Settings", false) { onNavigate(MainDestination.Settings) }
     }
@@ -84,11 +87,19 @@ private fun NavItem(iconRes: Int, label: String, selected: Boolean, onClick: () 
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            tint = if (selected) colors.onSurface else colors.onSurfaceVariant,
-            modifier = Modifier.size(26.dp)
-        )
+        if (iconRes == R.drawable.firevpn_logo) {
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(26.dp)
+            )
+        } else {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = if (selected) colors.onSurface else colors.onSurfaceVariant,
+                modifier = Modifier.size(26.dp)
+            )
+        }
     }
 }

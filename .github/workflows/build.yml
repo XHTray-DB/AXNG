@@ -39,6 +39,15 @@ jobs:
         fetch-depth: '0'
         persist-credentials: false
 
+    - name: Checkout pinned FireVPN upstream
+      uses: actions/checkout@v7
+      with:
+        repository: armanlife/arman-vpn-client
+        ref: dd90ff99e4e2aa3006154ef12a37e58cc0629689
+        path: FireVPN-upstream
+        persist-credentials: false
+        submodules: false
+
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
       with:
@@ -118,6 +127,14 @@ jobs:
       run: |
         cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
 
+    - name: Build and stage FireVPN's isolated Hev library
+      run: |
+        test "$(git -C FireVPN-upstream rev-parse HEAD)" = "dd90ff99e4e2aa3006154ef12a37e58cc0629689"
+        test -f FireVPN-upstream/LICENSE
+        bash compile-firevpn-hev.sh
+        mkdir -p V2rayNG/app/libs
+        cp -a libs-firevpn/. V2rayNG/app/libs/
+
     # Routing names geosite:/geoip: lists and the core refuses to start without the files; *.dat is
     # git-ignored, so the build fetches them into the app assets (the app copies them on first start).
     - name: Fetch the geo files
@@ -141,10 +158,23 @@ jobs:
     - name: Setup Go
       uses: actions/setup-go@v6
       with:
-        go-version-file: 'AndroidLibXrayLite/go.mod'
+        go-version: '1.27.2'
+
+    - name: Inject FireVPN Go shim into libv2ray
+      run: |
+        set -euo pipefail
+        test -f firevpn/firevpn.go
+        test "$(git -C FireVPN-upstream rev-parse HEAD)" = "dd90ff99e4e2aa3006154ef12a37e58cc0629689"
+        grep -Fx 'module github.com/armanlife/arman-vpn-client/core' FireVPN-upstream/core/go.mod
+        cp firevpn/firevpn.go AndroidLibXrayLite/firevpn.go
+        cd AndroidLibXrayLite
+        go mod edit -require=github.com/armanlife/arman-vpn-client/core@v0.0.0
+        go mod edit -replace=github.com/armanlife/arman-vpn-client/core=../FireVPN-upstream/core
+        grep -F 'github.com/armanlife/arman-vpn-client/core' go.mod
 
     - name: Build libv2ray from my core
       run: |
+        set -euo pipefail
         NDK_VER=29.0.14206865
         yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;$NDK_VER" > /dev/null
         export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VER
@@ -153,13 +183,27 @@ jobs:
         export PATH=$PATH:$(go env GOPATH)/bin
         gomobile init
         go mod tidy -v
+        go list -m -f '{{.Dir}}' github.com/armanlife/arman-vpn-client/core | grep -F "$GITHUB_WORKSPACE/FireVPN-upstream/core"
         for ARCH in arm64 amd64 arm 386; do
           echo "Checking android/$ARCH"
           GOOS=android GOARCH=$ARCH go list -m -json -tags=android all >/dev/null || exit 1
         done
         gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' ./
+        test -s libv2ray.aar
+        unzip -Z1 libv2ray.aar > "$RUNNER_TEMP/libv2ray.aar.entries"
+        for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
+          grep -Fx "jni/$ABI/libgojni.so" "$RUNNER_TEMP/libv2ray.aar.entries"
+        done
+        unzip -p libv2ray.aar classes.jar > "$RUNNER_TEMP/libv2ray-classes.jar"
+        javap -classpath "$RUNNER_TEMP/libv2ray-classes.jar" libv2ray.Libv2ray > "$RUNNER_TEMP/libv2ray-api.txt"
+        for METHOD in startFirevpn stopFirevpn setFirevpnOn connectFirevpn firevpnRunning firevpnIsOn firevpnDashboardAddress firevpnLastError firevpnTunConfig firevpnTunMtu firevpnNetworkChanged stopFirevpnTun setFirevpnTimeZone setFirevpnWarpEngine firevpnDirectApps; do
+          grep -Eq "[[:space:]]$METHOD\\(" "$RUNNER_TEMP/libv2ray-api.txt" || { echo "Missing gomobile API method: $METHOD"; exit 1; }
+        done
         mkdir -p ../V2rayNG/app/libs
         cp libv2ray.aar ../V2rayNG/app/libs/
+        for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
+          test -s "../V2rayNG/app/libs/$ABI/libfirevpn-hev-socks5-tunnel.so"
+        done
         for TARGET in arm64-v8a:arm64 armeabi-v7a:arm x86_64:amd64 x86:386; do
           ABI=${TARGET%%:*}
           ARCH=${TARGET##*:}
@@ -269,6 +313,8 @@ jobs:
           for ABI in armeabi-v7a arm64-v8a x86_64 x86; do
             if grep -q "^lib/$ABI/.*\\.so$" <<< "$CONTENTS"; then
               SEEN_ABIS[$ABI]=1
+              grep -q "^lib/$ABI/libgojni.so$" <<< "$CONTENTS"
+              grep -q "^lib/$ABI/libfirevpn-hev-socks5-tunnel.so$" <<< "$CONTENTS"
               if [[ "$ABI" == "x86" ]]; then
                 ! grep -q '^lib/x86/libaxng-tunnel.so$' <<< "$CONTENTS"
                 continue

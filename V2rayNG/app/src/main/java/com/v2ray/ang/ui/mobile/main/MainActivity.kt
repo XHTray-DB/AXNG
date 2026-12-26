@@ -9,9 +9,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.PermissionType
@@ -47,6 +50,9 @@ import com.v2ray.ang.ui.mobile.server.ServerWireguardActivity
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.MainViewModel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 open class MainActivity : HelperBaseComponentActivity() {
 
@@ -57,6 +63,11 @@ open class MainActivity : HelperBaseComponentActivity() {
     private val requestVpnPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (it.resultCode == RESULT_OK) startV2Ray()
+        }
+
+    private val requestFireVpnPermission =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            if (it.resultCode == RESULT_OK) startFireVpn()
         }
 
     private val profileEditorLauncher =
@@ -119,7 +130,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         onAction: (MainAction) -> Unit,
         onNavigate: (MainDestination) -> Unit
     ) {
-        MainScreen(mainViewModel, onAction, onNavigate)
+        MainScreen(mainViewModel, onAction, onNavigate, ::connectFireVpn, ::disconnectFireVpn)
     }
 
     private fun handleMainAction(action: MainAction) {
@@ -179,6 +190,41 @@ open class MainActivity : HelperBaseComponentActivity() {
         }
         val intent = VpnService.prepare(this)
         if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)
+    }
+
+    private fun connectFireVpn() {
+        lifecycleScope.launch {
+            if (mainViewModel.uiState.value.isRunning) {
+                LauncherManager.stopService(this@MainActivity)
+                val stopped = withTimeoutOrNull(15_000) {
+                    mainViewModel.uiState.first { !it.isRunning }
+                }
+                if (stopped == null) {
+                    toast("AXNG VPN did not stop; FireVPN was not started")
+                    return@launch
+                }
+            }
+            val intent = VpnService.prepare(this@MainActivity)
+            if (intent == null) startFireVpn() else requestFireVpnPermission.launch(intent)
+        }
+    }
+
+    private fun startFireVpn() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, FireVpnVpnService::class.java).setAction(FireVpnVpnService.ACTION_CONNECT)
+            )
+        }.onFailure { toast(it.message ?: "Could not start FireVPN") }
+    }
+
+    private fun disconnectFireVpn() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, FireVpnVpnService::class.java).setAction(FireVpnVpnService.ACTION_DISCONNECT)
+            )
+        }.onFailure { toast(it.message ?: "Could not disconnect FireVPN") }
     }
 
     private fun handleLayoutTestClick() {
