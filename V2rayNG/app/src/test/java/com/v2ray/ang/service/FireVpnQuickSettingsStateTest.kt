@@ -17,12 +17,21 @@ class FireVpnQuickSettingsStateTest {
     }
 
     @Test
-    fun pendingFireVpnStatesRemainVisiblyActiveAndIgnoreDuplicateClicks() {
-        listOf(FireVpnVpnService.STATE_STARTING, FireVpnVpnService.STATE_CONNECTING, FireVpnVpnService.STATE_STOPPING)
+    fun connectingAndStoppingStatesRemainVisiblyActiveAndIgnoreDuplicateClicks() {
+        listOf(FireVpnVpnService.STATE_CONNECTING, FireVpnVpnService.STATE_STOPPING)
             .forEach { state ->
                 assertTrue(fireVpnQuickTileIsActive(state, xrayRunning = false))
                 assertEquals(FireVpnQuickTileAction.NONE, fireVpnQuickTileAction(state, xrayRunning = false))
             }
+    }
+
+    @Test
+    fun startingFireVpnIsNotMarkedActiveAndIgnoresDuplicateClicks() {
+        assertFalse(fireVpnQuickTileIsActive(FireVpnVpnService.STATE_STARTING, xrayRunning = false))
+        assertEquals(
+            FireVpnQuickTileAction.NONE,
+            fireVpnQuickTileAction(FireVpnVpnService.STATE_STARTING, xrayRunning = false),
+        )
     }
 
     @Test
