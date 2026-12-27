@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: Must be v2.4.9 for the reviewed Ocean Blue release
+        description: Must be v2.4.9 for the reviewed Ocean Blue FireVPN Home fix
         required: true
         type: string
         default: v2.4.9
@@ -57,11 +57,11 @@ jobs:
           [[ "$SIGN_WITH_RELEASE_KEY" == "false" ]] || { echo 'Choose either a build-only signed APK or a release, not both'; exit 1; }
           [[ "$GITHUB_REF" == "refs/heads/task/firevpn-integration" ]] || { echo 'Release is restricted to task/firevpn-integration'; exit 1; }
           [[ "$RELEASE_TAG" == "v2.4.9" ]] || { echo 'Release tag must be v2.4.9'; exit 1; }
-          [[ "$SOURCE_COMMIT" == "bae37869aa44fb7a98e7a2973fb942fff088b7b0" ]] || { echo 'Release source is pinned to the reviewed Ocean Blue commit'; exit 1; }
+          [[ "$SOURCE_COMMIT" == "ad055d19e4f7ac6ea221763dc4d9eca1e5beb159" ]] || { echo 'Release source is pinned to the reviewed FireVPN Home fix commit'; exit 1; }
         elif [[ "$SIGN_WITH_RELEASE_KEY" == "true" ]]; then
           [[ "$GITHUB_REF" == "refs/heads/task/firevpn-integration" ]] || { echo 'Build-only release signing is restricted to task/firevpn-integration'; exit 1; }
           [[ "$RELEASE_TAG" == "v2.4.9" ]] || { echo 'Build-only signing is pinned to v2.4.9'; exit 1; }
-          [[ "$SOURCE_COMMIT" == "bae37869aa44fb7a98e7a2973fb942fff088b7b0" ]] || { echo 'Build-only signing is pinned to the reviewed Ocean Blue source commit'; exit 1; }
+          [[ "$SOURCE_COMMIT" == "ad055d19e4f7ac6ea221763dc4d9eca1e5beb159" ]] || { echo 'Build-only signing is pinned to the reviewed FireVPN Home fix commit'; exit 1; }
         fi
 
     - name: Guard against FireVPN dashboard DOM regression
@@ -269,7 +269,7 @@ jobs:
         java-version: '21'
 
     - name: Check Android signing secret presence only
-      if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'bae37869aa44fb7a98e7a2973fb942fff088b7b0' && github.ref == 'refs/heads/task/firevpn-integration') || (inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'bae37869aa44fb7a98e7a2973fb942fff088b7b0' && github.ref == 'refs/heads/task/firevpn-integration')) }}
+      if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration') || (inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration')) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -298,7 +298,7 @@ jobs:
         echo "KEY_PASS=axngtest" >> "$GITHUB_ENV"
 
     - name: Prepare keystore for approved public release
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'bae37869aa44fb7a98e7a2973fb942fff088b7b0' && github.ref == 'refs/heads/task/firevpn-integration' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration' }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -329,7 +329,7 @@ jobs:
         fi
 
     - name: Sign build-only APKs with the original release key
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'bae37869aa44fb7a98e7a2973fb942fff088b7b0' && github.ref == 'refs/heads/task/firevpn-integration' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration' }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -357,7 +357,7 @@ jobs:
         [[ "$count" -eq 5 ]] || { echo "Expected five signed APKs, found $count"; exit 1; }
 
     - name: Verify original release certificate for public release APKs
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'bae37869aa44fb7a98e7a2973fb942fff088b7b0' && github.ref == 'refs/heads/task/firevpn-integration' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration' }}
       run: |
         set -euo pipefail
         APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
@@ -441,7 +441,7 @@ jobs:
   sign-and-release:
     needs: build
     runs-on: ubuntu-26.04
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'bae37869aa44fb7a98e7a2973fb942fff088b7b0' && github.ref == 'refs/heads/task/firevpn-integration'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration'
     permissions:
       contents: write # upload-release-action uploads the five APKs to the release
 
@@ -478,6 +478,7 @@ jobs:
             - Replaced the former purple/lilac colors with the dark Ocean Blue palette across Xray and FireVPN screens.
             - Unified cards, navigation, notifications, connection controls, and status colors; connected states use soft mint green and disconnected states use red.
             - Starting FireVPN from Home keeps the Home screen visible instead of switching tabs automatically.
+            - Fixed Home Upload/Download to show FireVPN's live traffic rates and added a Home HTTPS-through-tunnel latency test with a visible result (not ICMP ping).
             - Preserved AXNG's existing Xray/Aether functionality and the independent FireVPN connection path.
 
             ## Build and verification
