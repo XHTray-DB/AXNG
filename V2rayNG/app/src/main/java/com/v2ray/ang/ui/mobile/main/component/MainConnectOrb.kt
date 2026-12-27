@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
-import com.v2ray.ang.ui.mobile.compose.colorFabActive
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -50,7 +49,8 @@ fun MainConnectOrb(
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (isRunning) colors.secondary else colors.primary
-    val buttonColor = if (isRunning) colorFabActive else Color(0xFF3A4260)
+    val buttonColor = if (isRunning) colors.primary else colors.surfaceVariant
+    val buttonContentColor = if (isRunning) colors.onPrimary else colors.onSurfaceVariant
     val twoPi = (2 * PI).toFloat()
 
     val transition = rememberInfiniteTransition(label = "orb")
@@ -110,12 +110,12 @@ fun MainConnectOrb(
                 Icon(
                     painter = painterResource(R.drawable.ic_power_24dp),
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = buttonContentColor,
                     modifier = Modifier.size(44.dp)
                 )
                 Text(
                     text = description,
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = buttonContentColor.copy(alpha = 0.9f),
                     fontSize = if (description.length > 13) 9.sp else 11.sp,
                     maxLines = 1,
                 )

@@ -118,9 +118,9 @@ private val NotificationBottomOffset = 80.dp
 // Notification Colors
 private val notificationNormalBgLight = Color(0xD9353A3E)
 private val notificationNormalBgDark = Color(0xD94A4F54)
-private val notificationSuccessBg = Color(0xD9388E3C)
+private val notificationSuccessBg = Color(0xD9147A45)
 private val notificationErrorBg = Color(0xD9D50000)
-private val notificationInfoBg = Color(0xD93F51B5)
+private val notificationInfoBg = Color(0xD96D28D9)
 
 @Composable
 fun AppNotificationHost(

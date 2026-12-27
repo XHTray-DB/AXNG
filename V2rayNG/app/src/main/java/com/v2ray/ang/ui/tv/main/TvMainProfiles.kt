@@ -46,10 +46,6 @@ import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.LocateTarget
-import com.v2ray.ang.ui.mobile.compose.colorConfigType
-import com.v2ray.ang.ui.mobile.compose.colorFabActive
-import com.v2ray.ang.ui.mobile.compose.colorPing
-import com.v2ray.ang.ui.mobile.compose.colorPingRed
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.MainUiState
@@ -192,6 +188,7 @@ internal fun TvProfileRowLayout(
     actions: @Composable RowScope.() -> Unit,
     details: @Composable () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     val direction = LocalLayoutDirection.current
     val selectedDescription = if (selected) stringResource(R.string.acc_selected_server) else null
     Row(
@@ -206,7 +203,7 @@ internal fun TvProfileRowLayout(
                     val startInset = 6.dp.toPx()
                     val x = if (direction == LayoutDirection.Rtl) size.width - startInset - width else startInset
                     drawRect(
-                        color = colorFabActive, topLeft = Offset(x, verticalInset),
+                        color = colors.primary, topLeft = Offset(x, verticalInset),
                         size = Size(width, (size.height - verticalInset * 2).coerceAtLeast(0f))
                     )
                 }
@@ -243,7 +240,7 @@ internal fun RowScope.TvProfileAddress(model: ServerRowUiModel) {
 @Composable
 internal fun TvProfileType(type: String) {
     Text(
-        type, style = MaterialTheme.typography.bodySmall, color = colorConfigType,
+        type, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
         maxLines = 1, overflow = TextOverflow.Ellipsis
     )
 }
@@ -267,7 +264,7 @@ internal fun TvProfileTestResult(delayMillis: Long) {
     Text(
         if (delayMillis == 0L) "" else stringResource(R.string.server_test_delay_value, delayMillis),
         style = MaterialTheme.typography.bodySmall,
-        color = if (delayMillis < 0L) colorPingRed else colorPing,
+        color = if (delayMillis < 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
