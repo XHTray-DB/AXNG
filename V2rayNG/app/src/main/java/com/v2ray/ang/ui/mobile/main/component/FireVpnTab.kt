@@ -98,6 +98,7 @@ fun FireVpnTab(
     connectRequest: Boolean = false,
     onConnectRequestConsumed: () -> Unit = {},
     onReturnHome: () -> Unit = {},
+    onBringIntoView: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -287,6 +288,10 @@ fun FireVpnTab(
         }
     }
 
+    LaunchedEffect(connectRequest, error) {
+        if (connectRequest && error.isNotBlank()) onBringIntoView()
+    }
+
     LaunchedEffect(connectRequest, isXrayRunning, state, address, snapshot, isLoading) {
         if (!connectRequest) {
             connectRequestHandled = false
@@ -298,6 +303,7 @@ fun FireVpnTab(
             if (state == FireVpnVpnService.STATE_ERROR) {
                 connectRequestHandled = true
                 onConnectRequestConsumed()
+                onBringIntoView()
                 return@LaunchedEffect
             }
             if (state == FireVpnVpnService.STATE_STARTING || state == FireVpnVpnService.STATE_STOPPING) {
@@ -315,6 +321,7 @@ fun FireVpnTab(
         if (snapshot!!.needsAccountAttention || snapshot!!.accountCount == 0) {
             connectAfterAccount = true
             screen = FireVpnScreen.ACCOUNTS
+            onBringIntoView()
         } else {
             onConnect()
             screen = FireVpnScreen.HOME

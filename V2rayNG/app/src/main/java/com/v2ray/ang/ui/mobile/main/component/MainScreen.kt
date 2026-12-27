@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.DrawerValue
@@ -363,7 +364,6 @@ fun MainScreen(
                                 !mainConnectionEngineIsActive(selectedEngine, isRunning, fireVpnState)
                             ) {
                                 fireVpnConnectRequested = true
-                                tab = MAIN_TAB_FIREVPN
                             } else {
                                 onToggleConnection(selectedEngine)
                             }
@@ -383,7 +383,8 @@ fun MainScreen(
                         modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
                     )
                 }
-                if (tab == MAIN_TAB_FIREVPN) {
+                if (tab == MAIN_TAB_FIREVPN || fireVpnConnectRequested) {
+                    val isFireVpnVisible = tab == MAIN_TAB_FIREVPN
                     FireVpnTab(
                         state = fireVpnState,
                         address = fireVpnAddress,
@@ -394,7 +395,13 @@ fun MainScreen(
                         bottomInset = bottomBarHeight,
                         connectRequest = fireVpnConnectRequested,
                         onConnectRequestConsumed = { fireVpnConnectRequested = false },
-                        modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
+                        onBringIntoView = { tab = MAIN_TAB_FIREVPN },
+                        onReturnHome = { tab = MAIN_TAB_HOME },
+                        modifier = if (isFireVpnVisible) {
+                            Modifier.padding(top = innerPadding.calculateTopPadding())
+                        } else {
+                            Modifier.size(0.dp)
+                        }
                     )
                 }
                 MainNavBar(
