@@ -3,7 +3,7 @@ package com.v2ray.ang.service
 import com.v2ray.ang.firevpn.FireVpnVpnService
 
 internal enum class FireVpnQuickTileAction {
-    DISCONNECT_FIREVPN,
+    STOP_FIREVPN,
     CONNECT_FIREVPN,
     STOP_XRAY,
     START_XRAY,
@@ -16,7 +16,7 @@ internal fun fireVpnQuickTileIsActive(fireVpnState: String, xrayRunning: Boolean
         fireVpnState == FireVpnVpnService.STATE_STOPPING
 
 internal fun fireVpnQuickTileAction(fireVpnState: String, xrayRunning: Boolean): FireVpnQuickTileAction = when {
-    fireVpnState == FireVpnVpnService.STATE_CONNECTED -> FireVpnQuickTileAction.DISCONNECT_FIREVPN
+    fireVpnState == FireVpnVpnService.STATE_CONNECTED -> FireVpnQuickTileAction.STOP_FIREVPN
     fireVpnState == FireVpnVpnService.STATE_CONNECTING ||
         fireVpnState == FireVpnVpnService.STATE_STARTING ||
         fireVpnState == FireVpnVpnService.STATE_STOPPING -> FireVpnQuickTileAction.NONE

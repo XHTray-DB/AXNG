@@ -51,7 +51,6 @@ import com.v2ray.ang.ui.mobile.server.ServerWireguardActivity
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.MainViewModel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -249,20 +248,8 @@ open class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun connectFireVpn() {
-        lifecycleScope.launch {
-            if (mainViewModel.uiState.value.isRunning) {
-                LauncherManager.stopService(this@MainActivity)
-                val stopped = withTimeoutOrNull(15_000) {
-                    mainViewModel.uiState.first { !it.isRunning }
-                }
-                if (stopped == null) {
-                    toast("AXNG VPN did not stop; FireVPN was not started")
-                    return@launch
-                }
-            }
-            val intent = VpnService.prepare(this@MainActivity)
-            if (intent == null) startFireVpn() else requestFireVpnPermission.launch(intent)
-        }
+        val intent = VpnService.prepare(this)
+        if (intent == null) startFireVpn() else requestFireVpnPermission.launch(intent)
     }
 
     private fun startFireVpn() {
@@ -287,7 +274,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         runCatching {
             ContextCompat.startForegroundService(
                 this,
-                Intent(this, FireVpnVpnService::class.java).setAction(FireVpnVpnService.ACTION_DISCONNECT)
+                Intent(this, FireVpnVpnService::class.java).setAction(FireVpnVpnService.ACTION_STOP)
             )
         }.onFailure { toast(it.message ?: "Could not disconnect FireVPN") }
     }

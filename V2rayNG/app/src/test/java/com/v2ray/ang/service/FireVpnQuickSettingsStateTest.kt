@@ -1,6 +1,8 @@
 package com.v2ray.ang.service
 
 import com.v2ray.ang.firevpn.FireVpnVpnService
+import com.v2ray.ang.firevpn.fireVpnActionStopsService
+import com.v2ray.ang.firevpn.fireVpnNotificationShouldBeVisible
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -11,9 +13,19 @@ class FireVpnQuickSettingsStateTest {
     fun connectedFireVpnIsVisiblyActiveAndClickDisconnectsIt() {
         assertTrue(fireVpnQuickTileIsActive(FireVpnVpnService.STATE_CONNECTED, xrayRunning = false))
         assertEquals(
-            FireVpnQuickTileAction.DISCONNECT_FIREVPN,
+            FireVpnQuickTileAction.STOP_FIREVPN,
             fireVpnQuickTileAction(FireVpnVpnService.STATE_CONNECTED, xrayRunning = false),
         )
+    }
+
+    @Test
+    fun disconnectAndStopActionsUseFullShutdownAndStoppedStateRemovesNotification() {
+        assertTrue(fireVpnActionStopsService(FireVpnVpnService.ACTION_DISCONNECT))
+        assertTrue(fireVpnActionStopsService(FireVpnVpnService.ACTION_STOP))
+        assertFalse(fireVpnActionStopsService(FireVpnVpnService.ACTION_CONNECT))
+        assertFalse(fireVpnNotificationShouldBeVisible(FireVpnVpnService.STATE_STOPPED))
+        assertTrue(fireVpnNotificationShouldBeVisible(FireVpnVpnService.STATE_READY))
+        assertTrue(fireVpnNotificationShouldBeVisible(FireVpnVpnService.STATE_CONNECTED))
     }
 
     @Test

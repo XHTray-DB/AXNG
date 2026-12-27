@@ -95,7 +95,7 @@ class QSTileService : TileService() {
     override fun onClick() {
         super.onClick()
         when (fireVpnQuickTileAction(fireVpnState, xrayRunning)) {
-            FireVpnQuickTileAction.DISCONNECT_FIREVPN -> sendFireVpnAction(FireVpnVpnService.ACTION_DISCONNECT)
+            FireVpnQuickTileAction.STOP_FIREVPN -> sendFireVpnAction(FireVpnVpnService.ACTION_STOP)
             FireVpnQuickTileAction.CONNECT_FIREVPN -> sendFireVpnAction(FireVpnVpnService.ACTION_CONNECT)
             FireVpnQuickTileAction.STOP_XRAY -> LauncherManager.stopService(this)
             FireVpnQuickTileAction.START_XRAY -> LauncherManager.startServiceFromToggle(this)

@@ -49,8 +49,8 @@ class FireVpnVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
-        when (intent?.action) {
-            ACTION_STOP -> serviceScope.launch {
+        when {
+            fireVpnActionStopsService(intent?.action) -> serviceScope.launch {
                 sendState(STATE_STOPPING)
                 operationLock.withLock {
                     stopCompletely()
@@ -60,13 +60,7 @@ class FireVpnVpnService : VpnService() {
                     stopSelfResult(startId)
                 }
             }
-            ACTION_DISCONNECT -> serviceScope.launch {
-                operationLock.withLock {
-                    disconnectTunnel()
-                    sendState(STATE_READY, dashboardAddress())
-                }
-            }
-            ACTION_CONNECT -> {
+            intent?.action == ACTION_CONNECT -> {
                 sendState(STATE_CONNECTING)
                 serviceScope.launch {
                     operationLock.withLock {
@@ -260,7 +254,12 @@ class FireVpnVpnService : VpnService() {
             STATE_ERROR -> "Connection error"
             else -> "Stopped"
         }
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(label))
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        if (fireVpnNotificationShouldBeVisible(state)) {
+            notificationManager.notify(NOTIFICATION_ID, notification(label))
+        } else {
+            notificationManager.cancel(NOTIFICATION_ID)
+        }
     }
 
     private fun persistState(state: String, address: String = "") {
