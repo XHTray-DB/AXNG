@@ -258,7 +258,7 @@ internal data class FireVpnDashboardSnapshot(
     val accountCount: Int,
     val enabledAccountCount: Int,
     val accountsNeedingSignIn: Int,
-    val accountSwitchThresholdPercent: Int,
+    val accountSwitchThresholdPercent: Int?,
     val accountStateCode: String,
     val selectedCountry: String,
     val selectedLocationName: String,
@@ -297,6 +297,75 @@ internal fun fireVpnSelectionMode(country: String): FireVpnSelectionMode = when 
     "fastest" -> FireVpnSelectionMode.FASTEST
     else -> FireVpnSelectionMode.MANUAL
 }
+
+internal data class FireVpnHomeLocationDisplay(
+    val name: String,
+    val selectionLabel: String,
+    val countryCode: String,
+)
+
+internal fun fireVpnHomeLocationDisplay(
+    selectedCountry: String,
+    selectedLocationName: String,
+    locations: List<FireVpnLocation>,
+    exitCountryCode: String,
+    exitCountryName: String,
+    connected: Boolean,
+): FireVpnHomeLocationDisplay {
+    val mode = fireVpnSelectionMode(selectedCountry)
+    val selectionLabel = when (mode) {
+        FireVpnSelectionMode.RECOMMENDED -> "Recommended location"
+        FireVpnSelectionMode.FASTEST -> "Fastest available"
+        FireVpnSelectionMode.MANUAL -> "Manual selection"
+    }
+    val manualLocation = locations.firstOrNull { it.code.equals(selectedCountry.trim(), ignoreCase = true) }
+    val liveName = exitCountryName.trim().ifBlank { selectedLocationName.trim().ifBlank { exitCountryCode.trim().uppercase(Locale.ROOT) } }
+    val name = when {
+        connected && liveName.isNotBlank() -> liveName
+        mode == FireVpnSelectionMode.MANUAL -> manualLocation?.let {
+            if (it.city.isBlank()) it.name else "${it.name} · ${it.city}"
+        } ?: selectedLocationName.trim().ifBlank { selectedCountry.trim() }
+        else -> selectedLocationName.trim()
+    }.ifBlank { selectionLabel }
+    val rawCode = when {
+        connected -> exitCountryCode
+        mode == FireVpnSelectionMode.MANUAL -> selectedCountry
+        else -> locations.firstOrNull { location ->
+            location.name.equals(name, ignoreCase = true) ||
+                (location.city.isNotBlank() && location.city.equals(name, ignoreCase = true)) ||
+                (location.city.isNotBlank() && "${location.name} · ${location.city}".equals(name, ignoreCase = true))
+        }?.code.orEmpty()
+    }
+    val countryCode = rawCode.trim().uppercase(Locale.ROOT).takeIf { code ->
+        code.length == 2 && code.all { it in 'A'..'Z' }
+    }.orEmpty()
+    return FireVpnHomeLocationDisplay(name, selectionLabel, countryCode)
+}
+
+internal enum class FireVpnAccountAllowanceState { UNKNOWN, UNLIMITED, LIMITED }
+
+internal fun fireVpnAccountAllowanceState(account: FireVpnAccount?): FireVpnAccountAllowanceState = when {
+    account == null -> FireVpnAccountAllowanceState.UNKNOWN
+    account.quotaUnlimited -> FireVpnAccountAllowanceState.UNLIMITED
+    account.quotaLimitBytes > 0L -> FireVpnAccountAllowanceState.LIMITED
+    else -> FireVpnAccountAllowanceState.UNKNOWN
+}
+
+internal fun fireVpnReportedSwitchThreshold(accountsResponse: JSONObject, config: JSONObject): Int? {
+    fun reportedPercent(source: JSONObject?): Int? {
+        if (source == null || !source.has("switch_threshold_percent") || source.isNull("switch_threshold_percent")) {
+            return null
+        }
+        val value = source.optDouble("switch_threshold_percent", Double.NaN)
+        if (!value.isFinite() || value % 1.0 != 0.0) return null
+        return value.toInt().takeIf { it in 1..100 }
+    }
+
+    return reportedPercent(accountsResponse) ?: reportedPercent(config.optJSONObject("accounts"))
+}
+
+internal fun fireVpnAccountWasAddedAtEnd(accountId: String, previousIds: Set<String>, orderedIds: List<String>): Boolean =
+    accountId.isNotBlank() && accountId !in previousIds && orderedIds.lastOrNull() == accountId
 
 internal fun isValidFireVpnDashboardAddress(address: String): Boolean {
     val match = Regex("^127\\.0\\.0\\.1:([0-9]{1,5})$").matchEntire(address) ?: return false
@@ -505,6 +574,7 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
         val lastTestJson = status.optJSONObject("last_test")
         val exitInfo = parseFireVpnExitInfo(status)
         val accounts = parseAccounts(accountsJson)
+        val reportedSwitchThreshold = fireVpnReportedSwitchThreshold(accountsResponse, config)
         val needsSignIn = accounts.count {
             it.enabled && (it.status == "reauth_required" || it.reasonCode == "not_entitled")
         }
@@ -512,7 +582,7 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
             accountCount = accountsJson.length(),
             enabledAccountCount = accounts.count(FireVpnAccount::enabled),
             accountsNeedingSignIn = needsSignIn,
-            accountSwitchThresholdPercent = accountsResponse.optDouble("switch_threshold_percent", 95.0).toInt().coerceIn(1, 100),
+            accountSwitchThresholdPercent = reportedSwitchThreshold,
             accountStateCode = statusState.optString("code"),
             selectedCountry = proxySettings.optString("country"),
             selectedLocationName = status.optString("selection_name").ifBlank {
@@ -532,7 +602,7 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
             exitIpv6 = exitInfo.ipv6,
             settings = parseNativeSettings(
                 config,
-                accountsResponse.optDouble("switch_threshold_percent", 95.0).toInt(),
+                reportedSwitchThreshold ?: 95,
                 warpStatus,
             ),
             exitCountryCode = exitInfo.countryCode,

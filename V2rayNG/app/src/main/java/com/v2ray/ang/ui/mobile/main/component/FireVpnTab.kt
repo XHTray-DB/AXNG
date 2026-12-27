@@ -58,18 +58,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.v2ray.ang.firevpn.FireVpnAccountAllowanceState
 import com.v2ray.ang.firevpn.FireVpnAccount
 import com.v2ray.ang.firevpn.FireVpnAccountListState
 import com.v2ray.ang.firevpn.FireVpnBrowserSignIn
+import com.v2ray.ang.firevpn.FireVpnConnectionTest
 import com.v2ray.ang.firevpn.FireVpnDashboardApi
 import com.v2ray.ang.firevpn.FireVpnDashboardSnapshot
+import com.v2ray.ang.firevpn.FireVpnHomeLocationDisplay
 import com.v2ray.ang.firevpn.FireVpnLocation
 import com.v2ray.ang.firevpn.FireVpnPingEvent
 import com.v2ray.ang.firevpn.FireVpnSelectionMode
+import com.v2ray.ang.firevpn.fireVpnAccountAllowanceState
+import com.v2ray.ang.firevpn.fireVpnAccountWasAddedAtEnd
 import com.v2ray.ang.firevpn.fireVpnSelectionMode
 import com.v2ray.ang.firevpn.fireVpnCountryFlag
 import com.v2ray.ang.firevpn.fireVpnAccountListState
 import com.v2ray.ang.firevpn.fireVpnDashboardShouldLoadSnapshot
+import com.v2ray.ang.firevpn.fireVpnHomeLocationDisplay
 import com.v2ray.ang.firevpn.sortFireVpnLocationsByLatency
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.ui.mobile.AboutActivity
@@ -125,6 +131,11 @@ fun FireVpnTab(
     var isTestingConnection by remember { mutableStateOf(false) }
     var isRestartingProxy by remember { mutableStateOf(false) }
     var showSectionMenu by remember { mutableStateOf(false) }
+    var accountIdsBeforeSignIn by remember { mutableStateOf<Set<String>?>(null) }
+    var accountReadyNotice by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var signInCompletionChecking by remember { mutableStateOf(false) }
+    var autoLatencyTestStarted by remember { mutableStateOf(false) }
+    var homeLatencyError by remember { mutableStateOf("") }
     val recentActivity = remember { mutableStateListOf<String>() }
     var lastRecordedState by remember { mutableStateOf(state) }
 
@@ -134,8 +145,8 @@ fun FireVpnTab(
         while (recentActivity.size > 5) recentActivity.removeAt(recentActivity.lastIndex)
     }
 
-    suspend fun refreshSnapshot() {
-        if (!fireVpnDashboardShouldLoadSnapshot(address, state)) return
+    suspend fun refreshSnapshot(): FireVpnDashboardSnapshot? {
+        if (!fireVpnDashboardShouldLoadSnapshot(address, state)) return null
         val requestedAddress = address
         isLoading = true
         error = ""
@@ -143,11 +154,31 @@ fun FireVpnTab(
             val loaded = withContext(Dispatchers.IO) { FireVpnDashboardApi(context, requestedAddress).loadSnapshot() }
             if (address == requestedAddress && fireVpnDashboardShouldLoadSnapshot(requestedAddress, state)) {
                 snapshot = loaded
+                return loaded
             }
         } catch (exception: Exception) {
             if (address == requestedAddress) error = exception.message ?: "Account and server information could not be loaded"
         } finally {
             if (address == requestedAddress) isLoading = false
+        }
+        return null
+    }
+
+    fun beginAccountSignIn() {
+        if (address.isBlank()) return
+        scope.launch {
+            val before = refreshSnapshot() ?: snapshot
+            if (before == null) {
+                accountIdsBeforeSignIn = null
+                error = "Saved account status could not be verified. Retry before adding an account."
+                screen = FireVpnScreen.ACCOUNTS
+                return@launch
+            }
+            accountIdsBeforeSignIn = before.accounts.map { it.id }.toSet()
+            accountReadyNotice = null
+            signInCompletionChecking = false
+            error = ""
+            screen = FireVpnScreen.SIGN_IN
         }
     }
 
@@ -213,6 +244,10 @@ fun FireVpnTab(
     fun prepareFor(section: FireVpnPendingSection, openSignIn: Boolean = false) {
         pendingSection = section
         pendingSignIn = openSignIn
+        if (openSignIn) {
+            accountReadyNotice = null
+            signInCompletionChecking = false
+        }
         if (address.isNotBlank()) {
             screen = when (section) {
                 FireVpnPendingSection.ACCOUNTS -> FireVpnScreen.ACCOUNTS
@@ -221,7 +256,10 @@ fun FireVpnTab(
                 FireVpnPendingSection.LOGS -> FireVpnScreen.LOGS
                 FireVpnPendingSection.USAGE -> FireVpnScreen.USAGE
             }
-            if (openSignIn) screen = FireVpnScreen.SIGN_IN
+            if (openSignIn) {
+                pendingSignIn = false
+                beginAccountSignIn()
+            }
             if (section == FireVpnPendingSection.ACCOUNTS && !openSignIn) {
                 scope.launch { refreshSnapshot() }
             }
@@ -284,7 +322,7 @@ fun FireVpnTab(
     LaunchedEffect(address, pendingSignIn) {
         if (address.isNotBlank() && pendingSignIn) {
             pendingSignIn = false
-            screen = FireVpnScreen.SIGN_IN
+            beginAccountSignIn()
         }
     }
 
@@ -328,9 +366,12 @@ fun FireVpnTab(
         }
     }
 
-    LaunchedEffect(snapshot, connectAfterAccount) {
+    LaunchedEffect(snapshot, connectAfterAccount, accountReadyNotice, signInCompletionChecking, isLoading, screen) {
+        if (!connectAfterAccount || accountReadyNotice != null || signInCompletionChecking || isLoading || screen == FireVpnScreen.SIGN_IN) {
+            return@LaunchedEffect
+        }
         val current = snapshot ?: return@LaunchedEffect
-        if (connectAfterAccount && current.accountCount > 0 && !current.needsAccountAttention) {
+        if (current.accountCount > 0 && !current.needsAccountAttention) {
             connectAfterAccount = false
             onConnect()
             screen = FireVpnScreen.HOME
@@ -433,19 +474,46 @@ fun FireVpnTab(
     fun runConnectionTest() {
         if (address.isBlank() || state != FireVpnVpnService.STATE_CONNECTED || isTestingConnection) return
         isTestingConnection = true
+        homeLatencyError = ""
         error = ""
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
                     FireVpnDashboardApi(context, address).testConnection()
                 }
+                snapshot = snapshot?.copy(lastConnectionTest = result)
+                if (!result.ok) homeLatencyError = "The HTTPS test did not complete successfully."
                 recordActivity(if (result.ok) "Connection test passed" else "Connection test did not pass")
                 refreshSnapshot()
             } catch (exception: Exception) {
-                error = exception.message ?: "The connection test could not be completed"
+                homeLatencyError = exception.message ?: "The HTTPS latency test could not be completed."
             } finally {
                 isTestingConnection = false
             }
+        }
+    }
+
+    LaunchedEffect(state, address) {
+        if (state != FireVpnVpnService.STATE_CONNECTED) {
+            autoLatencyTestStarted = false
+            return@LaunchedEffect
+        }
+        if (address.isBlank() || autoLatencyTestStarted) return@LaunchedEffect
+        delay(500)
+        if (state == FireVpnVpnService.STATE_CONNECTED && address.isNotBlank() && !autoLatencyTestStarted) {
+            autoLatencyTestStarted = true
+            runConnectionTest()
+        }
+    }
+
+    fun closeAccountReadyNotice() {
+        accountReadyNotice = null
+        val current = snapshot
+        if (connectAfterAccount && current != null && current.accountCount > 0 && !current.needsAccountAttention) {
+            connectAfterAccount = false
+            onConnect()
+            screen = FireVpnScreen.HOME
+            onReturnHome()
         }
     }
 
@@ -471,10 +539,38 @@ fun FireVpnTab(
         FireVpnBrowserSignIn(
             address = address,
             onCancel = { screen = FireVpnScreen.ACCOUNTS },
-            onComplete = {
+            onComplete = { accountId ->
                 scope.launch {
                     screen = FireVpnScreen.ACCOUNTS
-                    refreshSnapshot()
+                    signInCompletionChecking = true
+                    val previousIds = accountIdsBeforeSignIn
+                    val refreshed = refreshSnapshot()
+                    accountIdsBeforeSignIn = null
+                    signInCompletionChecking = false
+                    if (refreshed == null) {
+                        error = "Sign-in completed, but the saved account list could not be verified. Refresh Accounts to check its status."
+                        return@launch
+                    }
+                    val readyAccount = refreshed.accounts.firstOrNull { it.id == accountId }
+                    if (readyAccount == null) {
+                        error = "Sign-in completed, but the service did not confirm the account in the refreshed list."
+                        return@launch
+                    }
+                    error = ""
+                    recordActivity("Account sign-in verified")
+                    val orderedIds = refreshed.accounts.map { it.id }
+                    val addedAtEnd = previousIds?.let {
+                        fireVpnAccountWasAddedAtEnd(accountId, it, orderedIds)
+                    } == true
+                    accountReadyNotice = if (readyAccount.status == "ready") {
+                        "Account ready" to if (addedAtEnd) {
+                            "It joined the end of the account order."
+                        } else {
+                            "The service confirmed this account in position ${orderedIds.indexOf(accountId) + 1} of the account order."
+                        }
+                    } else {
+                        "Sign-in complete" to "The service saved the account, but its current status is not ready. Review its status under Accounts."
+                    }
                 }
             },
             modifier = modifier
@@ -511,6 +607,7 @@ fun FireVpnTab(
                     onActivity = { screen = FireVpnScreen.ACTIVITY },
                     onTestConnection = ::runConnectionTest,
                     onRestartProxy = ::restartProxy,
+                    homeLatencyError = homeLatencyError,
                 )
                 FireVpnScreen.ACCOUNTS -> FireVpnAccountsSection(
                     snapshot = snapshot,
@@ -613,6 +710,19 @@ fun FireVpnTab(
         }
     }
 
+    accountReadyNotice?.let { (title, message) ->
+        AlertDialog(
+            onDismissRequest = ::closeAccountReadyNotice,
+            title = { Text(title) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = ::closeAccountReadyNotice) {
+                    Text(if (connectAfterAccount) "Connect" else "Done")
+                }
+            },
+        )
+    }
+
     if (showSwitchConfirmation) {
         AlertDialog(
                 onDismissRequest = {
@@ -684,6 +794,7 @@ private fun FireVpnHomeSection(
     onActivity: () -> Unit,
     onTestConnection: () -> Unit,
     onRestartProxy: () -> Unit,
+    homeLatencyError: String,
 ) {
     val colors = MaterialTheme.colorScheme
     val connected = state == FireVpnVpnService.STATE_CONNECTED
@@ -703,6 +814,14 @@ private fun FireVpnHomeSection(
     } else {
         ""
     }
+    val locationDisplay = fireVpnHomeLocationDisplay(
+        selectedCountry = snapshot?.selectedCountry.orEmpty(),
+        selectedLocationName = snapshot?.selectedLocationName.orEmpty(),
+        locations = snapshot?.locations.orEmpty(),
+        exitCountryCode = snapshot?.exitCountryCode.orEmpty(),
+        exitCountryName = snapshot?.exitCountryName.orEmpty(),
+        connected = connected,
+    )
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -737,7 +856,9 @@ private fun FireVpnHomeSection(
             state = state,
             isLoading = isLoading,
             accountCount = snapshot?.accountCount,
-            currentLocation = snapshot?.let(::currentLocationLabel) ?: "Choose a server under Servers",
+            currentLocation = locationDisplay,
+            lastConnectionTest = snapshot?.lastConnectionTest,
+            latencyError = homeLatencyError,
             onAccounts = onAccounts,
             onAddAccount = onAddAccount,
             onTestConnection = onTestConnection,
@@ -745,6 +866,8 @@ private fun FireVpnHomeSection(
             isTestingConnection = isTestingConnection,
             isRestartingProxy = isRestartingProxy,
         )
+
+        FireVpnHomeAllowanceCard(snapshot)
 
         if (connected) {
             FireVpnPanel {
@@ -771,7 +894,7 @@ private fun FireVpnHomeSection(
 
         FireVpnPanel {
             Text("Server", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-            FireVpnDetailRow("Selected", snapshot?.let(::currentLocationLabel) ?: "Choose a server")
+            FireVpnDetailRow("Selection mode", locationDisplay.selectionLabel)
             Text(
                 "Choose Recommended, Fastest, or a location from the live-tested list.",
                 style = MaterialTheme.typography.bodySmall,
@@ -785,11 +908,98 @@ private fun FireVpnHomeSection(
 }
 
 @Composable
+private fun FireVpnHomeLocationSummary(location: FireVpnHomeLocationDisplay) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        fireVpnCountryFlag(location.countryCode).takeIf(String::isNotBlank)?.let { flag ->
+            Text(flag, style = MaterialTheme.typography.headlineSmall)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                location.name,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(location.selectionLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun FireVpnHomeLatency(
+    result: FireVpnConnectionTest?,
+    isTesting: Boolean,
+    error: String,
+) {
+    val value = when {
+        isTesting -> "Testing…"
+        error.isNotBlank() -> "Unavailable"
+        result?.ok == true && result.totalMs > 0L -> "${result.totalMs} ms"
+        result != null -> "Unavailable"
+        else -> "Waiting for first test…"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("HTTPS latency", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.weight(1f))
+        if (isTesting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text(value, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+    }
+    Text(
+        "Measured through the VPN tunnel; this is not an ICMP ping.",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun FireVpnHomeAllowanceCard(snapshot: FireVpnDashboardSnapshot?) {
+    val account = snapshot?.accounts?.firstOrNull { it.active && it.enabled }
+    val state = fireVpnAccountAllowanceState(account)
+    val colors = MaterialTheme.colorScheme
+    FireVpnPanel {
+        Text("Data", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+        when {
+            snapshot == null -> Text("Loading account details…", color = colors.onSurfaceVariant)
+            snapshot.accountCount == 0 -> {
+                Text("No active account", style = MaterialTheme.typography.titleSmall)
+                Text("Add an account to see its reported allowance.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            account == null -> {
+                Text("Active account unavailable", style = MaterialTheme.typography.titleSmall)
+                Text("Open Accounts to review the saved account status.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            state == FireVpnAccountAllowanceState.UNLIMITED && account != null -> {
+                Text("Unlimited", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = colors.secondary)
+                Text("Reported by the active account", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            state == FireVpnAccountAllowanceState.LIMITED && account != null -> {
+                Text(
+                    "${formatDataSize(account.quotaRemainingBytes.coerceAtLeast(0L))} remaining of ${formatDataSize(account.quotaLimitBytes)}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                )
+            }
+            else -> {
+                Text("Not reported by service", style = MaterialTheme.typography.titleSmall)
+                Text("AXNG does not assume a data amount or reset period that the service has not provided.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+        }
+        account?.quotaResetAtMillis?.takeIf { it > 0L }?.let { resetAt ->
+            Text("Resets ${formatAccountResetDate(resetAt)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+private fun formatAccountResetDate(atMillis: Long): String =
+    SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(atMillis))
+
+@Composable
 private fun FireVpnHeroCard(
     state: String,
     isLoading: Boolean,
     accountCount: Int?,
-    currentLocation: String,
+    currentLocation: FireVpnHomeLocationDisplay,
+    lastConnectionTest: FireVpnConnectionTest?,
+    latencyError: String,
     onAccounts: () -> Unit,
     onAddAccount: () -> Unit,
     onTestConnection: () -> Unit,
@@ -838,7 +1048,14 @@ private fun FireVpnHeroCard(
                 },
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             )
-            Text(currentLocation, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            FireVpnHomeLocationSummary(currentLocation)
+            if (connected) {
+                FireVpnHomeLatency(
+                    result = lastConnectionTest,
+                    isTesting = isTestingConnection,
+                    error = latencyError,
+                )
+            }
             if (!connected && accountCount == null) {
                 Text(
                     "Start by adding and verifying an account here in the app.",
@@ -954,9 +1171,19 @@ private fun FireVpnAccountsSection(
     onBackupImported: () -> Unit,
 ) {
     val accounts = snapshot?.accounts.orEmpty()
+    val listState = fireVpnAccountListState(snapshot != null, accounts.isNotEmpty(), isLoading)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SubsectionHeader(title = "Accounts", onBack = onBack)
-        when (fireVpnAccountListState(snapshot != null, accounts.isNotEmpty(), isLoading)) {
+        if (listState == FireVpnAccountListState.EMPTY || listState == FireVpnAccountListState.AVAILABLE) {
+            FireVpnAccountSetupCard(
+                accountCount = snapshot?.accountCount ?: 0,
+                enabledAccountCount = snapshot?.enabledAccountCount ?: 0,
+                thresholdPercent = snapshot?.accountSwitchThresholdPercent,
+                isLoading = isLoading,
+                onAdd = onAdd,
+            )
+        }
+        when (listState) {
             FireVpnAccountListState.LOADING -> FireVpnPanel {
                 Text("Loading saved accounts…", style = MaterialTheme.typography.titleMedium)
             }
@@ -974,13 +1201,10 @@ private fun FireVpnAccountsSection(
             FireVpnAccountListState.EMPTY -> FireVpnPanel {
                 Text("No account has been added yet.", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Add an account here. Sign-in and verification stay inside this app; you will not be sent to an external browser.",
+                    "Choose Add account above to sign up or sign in. The account page and verification stay inside AXNG.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Button(onClick = onAdd, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
-                    Text("Add account")
-                }
             }
             FireVpnAccountListState.AVAILABLE -> {
                 accounts.forEachIndexed { index, account ->
@@ -998,12 +1222,52 @@ private fun FireVpnAccountsSection(
                         onMoveDown = { onMove(account.id, 1) },
                     )
                 }
-                OutlinedButton(onClick = onAdd, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
-                    Text("Add another account")
-                }
             }
         }
         FireVpnBackupControls(address, onBackupImported)
+    }
+}
+
+@Composable
+private fun FireVpnAccountSetupCard(
+    accountCount: Int,
+    enabledAccountCount: Int,
+    thresholdPercent: Int?,
+    isLoading: Boolean,
+    onAdd: () -> Unit,
+) {
+    FireVpnPanel {
+        Text(
+            if (accountCount == 0) "Add your first account" else "Add another account",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        )
+        Text(
+            "Tap Add account, then choose Sign up if you need a new account or Sign in for an existing one. Verification stays inside AXNG.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            when {
+                enabledAccountCount > 1 && thresholdPercent != null ->
+                    "Enabled accounts follow the order below. FireVPN can switch to the next eligible account when the current one reaches ${thresholdPercent}% of its usage limit. Reorder with Move up and Move down."
+                enabledAccountCount > 1 ->
+                    "Enabled accounts follow the order below. FireVPN can switch to the next eligible account when the service-reported usage threshold is reached. Reorder with Move up and Move down."
+                thresholdPercent != null ->
+                    "If you enable multiple accounts, FireVPN follows the order below and can switch to the next eligible one at ${thresholdPercent}% of the current account's usage limit."
+                else ->
+                    "If you enable multiple accounts, FireVPN follows the order below and can switch to the next eligible one when the service-reported usage threshold is reached."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            "Allowance and reset details appear only when the account service reports them.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(onClick = onAdd, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
+            Text("Add account")
+        }
     }
 }
 
@@ -1032,13 +1296,18 @@ private fun FireVpnAccountCard(
             }
             if (account.active) Text("Active", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
         }
-        if (account.quotaUnlimited) {
-            FireVpnDetailRow("Data allowance", "Unlimited")
-        } else if (account.quotaLimitBytes > 0L) {
-            FireVpnDetailRow(
-                "Data remaining",
-                "${formatDataSize(account.quotaRemainingBytes)} / ${formatDataSize(account.quotaLimitBytes)}",
-            )
+        when (fireVpnAccountAllowanceState(account)) {
+            FireVpnAccountAllowanceState.UNLIMITED -> FireVpnDetailRow("Data allowance", "Unlimited")
+            FireVpnAccountAllowanceState.LIMITED -> {
+                FireVpnDetailRow(
+                    "Data remaining",
+                    "${formatDataSize(account.quotaRemainingBytes.coerceAtLeast(0L))} / ${formatDataSize(account.quotaLimitBytes)}",
+                )
+            }
+            FireVpnAccountAllowanceState.UNKNOWN -> FireVpnDetailRow("Data allowance", "Not reported by service")
+        }
+        account.quotaResetAtMillis?.takeIf { it > 0L }?.let {
+            FireVpnDetailRow("Resets", formatAccountResetDate(it))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Enabled", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)

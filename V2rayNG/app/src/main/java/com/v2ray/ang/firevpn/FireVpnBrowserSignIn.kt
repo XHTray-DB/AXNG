@@ -83,7 +83,7 @@ internal data class FireVpnWebChannelResult(
 internal fun FireVpnBrowserSignIn(
     address: String,
     onCancel: () -> Unit,
-    onComplete: () -> Unit,
+    onComplete: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -136,7 +136,13 @@ internal fun FireVpnBrowserSignIn(
                 val current = withContext(Dispatchers.IO) { api.loadSignInState(id) }
                 signInState = current
                 if (current.isFinished) {
-                    if (current.step == "done") onComplete()
+                    if (current.step == "done") {
+                        if (current.accountId.isNotBlank()) {
+                            onComplete(current.accountId)
+                        } else {
+                            localError = "Sign-in completed, but the service did not confirm an account identifier. Refresh Accounts to verify the result."
+                        }
+                    }
                     return@LaunchedEffect
                 }
                 if (current.needsAnswer) return@LaunchedEffect

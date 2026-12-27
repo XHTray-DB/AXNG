@@ -2,6 +2,7 @@ package com.v2ray.ang.firevpn
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -33,6 +34,72 @@ class FireVpnDashboardApiTest {
         assertEquals(FireVpnSelectionMode.RECOMMENDED, fireVpnSelectionMode(""))
         assertEquals(FireVpnSelectionMode.FASTEST, fireVpnSelectionMode("fastest"))
         assertEquals(FireVpnSelectionMode.MANUAL, fireVpnSelectionMode("US"))
+    }
+
+    @Test
+    fun homeLocationUsesTheSelectedOrLiveExitCountryAndFlag() {
+        val locations = listOf(FireVpnLocation("FI", "Finland", "Helsinki", false, 42, ""))
+        val selected = fireVpnHomeLocationDisplay("fi", "", locations, "", "", connected = false)
+        assertEquals("Finland · Helsinki", selected.name)
+        assertEquals("FI", selected.countryCode)
+        assertEquals("Manual selection", selected.selectionLabel)
+
+        val connected = fireVpnHomeLocationDisplay("fastest", "", locations, "fi", "Finland, Helsinki", connected = true)
+        assertEquals("Finland, Helsinki", connected.name)
+        assertEquals("FI", connected.countryCode)
+        assertEquals("🇫🇮", fireVpnCountryFlag(connected.countryCode))
+    }
+
+    @Test
+    fun accountAllowanceStateDoesNotInventUnlimitedOrLimitedQuota() {
+        fun account(unlimited: Boolean = false, limitBytes: Long = 0L) = FireVpnAccount(
+            id = "account-id",
+            email = "",
+            name = "",
+            enabled = true,
+            active = true,
+            status = "ready",
+            reasonCode = "",
+            quotaUnlimited = unlimited,
+            quotaLimitBytes = limitBytes,
+            quotaRemainingBytes = 0L,
+            quotaResetAtMillis = null,
+        )
+
+        assertEquals(FireVpnAccountAllowanceState.UNKNOWN, fireVpnAccountAllowanceState(null))
+        assertEquals(FireVpnAccountAllowanceState.UNKNOWN, fireVpnAccountAllowanceState(account()))
+        assertEquals(FireVpnAccountAllowanceState.UNLIMITED, fireVpnAccountAllowanceState(account(unlimited = true)))
+        assertEquals(FireVpnAccountAllowanceState.LIMITED, fireVpnAccountAllowanceState(account(limitBytes = 10_000L)))
+    }
+
+    @Test
+    fun switchThresholdUsesOnlyAValidValueReportedByTheApiOrSettings() {
+        assertEquals(
+            87,
+            fireVpnReportedSwitchThreshold(
+                JSONObject("""{"switch_threshold_percent":87}"""),
+                JSONObject("""{"accounts":{"switch_threshold_percent":92}}"""),
+            ),
+        )
+        assertEquals(
+            92,
+            fireVpnReportedSwitchThreshold(JSONObject(), JSONObject("""{"accounts":{"switch_threshold_percent":92}}""")),
+        )
+        assertNull(fireVpnReportedSwitchThreshold(JSONObject(), JSONObject()))
+        assertNull(
+            fireVpnReportedSwitchThreshold(
+                JSONObject("""{"switch_threshold_percent":101}"""),
+                JSONObject(),
+            ),
+        )
+    }
+
+    @Test
+    fun accountReadyOrderNoticeRequiresANewAccountAtTheEndOfTheVerifiedOrder() {
+        assertTrue(fireVpnAccountWasAddedAtEnd("new", setOf("old"), listOf("old", "new")))
+        assertFalse(fireVpnAccountWasAddedAtEnd("old", setOf("old"), listOf("old", "new")))
+        assertFalse(fireVpnAccountWasAddedAtEnd("new", setOf("old"), listOf("new", "old")))
+        assertFalse(fireVpnAccountWasAddedAtEnd("", setOf("old"), listOf("old", "")))
     }
 
     @Test
