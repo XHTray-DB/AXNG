@@ -51,7 +51,7 @@ import kotlinx.coroutines.withContext
  * Tapping the server card opens the server list.
  */
 @Composable
-fun MainHome(
+internal fun MainHome(
     isRunning: Boolean,
     selectedGuid: String?,
     displayText: String,

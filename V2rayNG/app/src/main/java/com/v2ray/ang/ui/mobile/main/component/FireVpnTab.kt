@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.animateItem
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -1309,6 +1308,7 @@ private fun FireVpnServersSection(
                         key = { location -> "location-${location.code.uppercase(Locale.ROOT)}" },
                     ) { location ->
                         FireVpnServerLocationRow(
+                            modifier = Modifier.animateItem(),
                             location = location,
                             selected = selectionMode == FireVpnSelectionMode.MANUAL &&
                                 snapshot.selectedCountry.equals(location.code, ignoreCase = true),
@@ -1354,6 +1354,7 @@ private fun FireVpnServerLocationRow(
     selected: Boolean,
     enabled: Boolean,
     isPending: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1365,7 +1366,7 @@ private fun FireVpnServerLocationRow(
         else -> "—"
     }
     Card(
-        modifier = Modifier.fillMaxWidth().animateItem(),
+        modifier = modifier.fillMaxWidth(),
         shape = shape,
         colors = CardDefaults.cardColors(
             containerColor = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
