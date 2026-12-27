@@ -81,10 +81,43 @@ internal data class FireVpnSignInState(
     val errorCode: String,
     val captcha: String,
     val accountId: String,
+    val passwordAccepted: Boolean = false,
 ) {
-    val isFinished: Boolean get() = step == "done" || step == "failed"
-    val needsAnswer: Boolean get() = step.startsWith("need_")
+    val isFinished: Boolean get() = step in setOf("done", "failed", "cancelled")
+    val needsAnswer: Boolean get() = step in setOf("need_email_code", "need_totp", "need_unblock_code", "need_captcha")
 }
+
+internal enum class FireVpnSignInMethod { DIRECT, BROWSER }
+
+internal fun fireVpnSignInMethodFromPreference(value: String?): FireVpnSignInMethod =
+    if (value == "browser") FireVpnSignInMethod.BROWSER else FireVpnSignInMethod.DIRECT
+
+internal class FireVpnHttpException(val statusCode: Int, message: String) : IOException(message)
+
+internal fun buildFireVpnSignInPayload(email: String = "", password: String = "", accountId: String = ""): JSONObject {
+    if (accountId.isNotBlank()) {
+        require(accountId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "The account identifier is invalid" }
+        return JSONObject().put("account_id", accountId)
+    }
+    require(email.isNotBlank() && email.length <= 320) { "Enter the account email address" }
+    require(password.isNotEmpty()) { "Enter the account password" }
+    return JSONObject().put("email", email.trim()).put("password", password)
+}
+
+internal fun fireVpnShouldFallbackToPasswordEntry(error: Throwable): Boolean =
+    error is FireVpnHttpException && error.statusCode == 409
+
+internal fun parseFireVpnSignInState(payload: JSONObject): FireVpnSignInState = FireVpnSignInState(
+    id = payload.optString("id"),
+    email = payload.optString("email"),
+    step = payload.optString("step"),
+    message = payload.optString("message"),
+    error = payload.optString("error"),
+    errorCode = payload.optString("error_code"),
+    captcha = payload.optString("captcha"),
+    accountId = payload.optString("account_id"),
+    passwordAccepted = payload.optBoolean("password_accepted"),
+)
 
 internal data class FireVpnConnectionTest(
     val atMillis: Long?,
@@ -634,6 +667,12 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
         requestJson("DELETE", "/api/signin/browser/proxy")
     }
 
+    fun startDirectSignIn(email: String, password: String): FireVpnSignInState =
+        parseSignInState(requestJson("POST", "/api/signin", buildFireVpnSignInPayload(email, password)))
+
+    fun startAccountReauthentication(accountId: String): FireVpnSignInState =
+        parseSignInState(requestJson("POST", "/api/signin", buildFireVpnSignInPayload(accountId = accountId)))
+
     fun startBrowserSignIn(email: String, sessionToken: String): FireVpnSignInState {
         require(email.isNotBlank() && email.length <= 320) { "The account sign-in did not return an email address" }
         require(isValidFireVpnSessionToken(sessionToken)) { "The account sign-in returned an invalid session" }
@@ -996,16 +1035,7 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
         }
     }
 
-    private fun parseSignInState(payload: JSONObject): FireVpnSignInState = FireVpnSignInState(
-        id = payload.optString("id"),
-        email = payload.optString("email"),
-        step = payload.optString("step"),
-        message = payload.optString("message"),
-        error = payload.optString("error"),
-        errorCode = payload.optString("error_code"),
-        captcha = payload.optString("captcha"),
-        accountId = payload.optString("account_id"),
-    )
+    private fun parseSignInState(payload: JSONObject): FireVpnSignInState = parseFireVpnSignInState(payload)
 
     private fun pathSegment(value: String): String {
         require(value.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "The local service returned an invalid item identifier" }
@@ -1175,8 +1205,15 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
         try {
             if (body != null) connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
-            check(code in 200..299) { "Local service request failed (HTTP $code)" }
-            val responseBody = connection.inputStream.bufferedReader().use { it.readText() }
+            val responseStream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val responseBody = responseStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val message = runCatching { JSONObject(responseBody).optString("error") }
+                    .getOrNull()
+                    ?.takeIf(String::isNotBlank)
+                    ?: "Local service request failed (HTTP $code)"
+                throw FireVpnHttpException(code, message)
+            }
             return if (responseBody.isBlank()) JSONObject() else JSONObject(responseBody)
         } finally {
             connection.disconnect()

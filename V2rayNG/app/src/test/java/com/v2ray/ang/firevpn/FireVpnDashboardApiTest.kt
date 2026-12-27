@@ -206,9 +206,39 @@ class FireVpnDashboardApiTest {
         )
         assertTrue(needsCode.needsAnswer)
         assertFalse(needsCode.isFinished)
+        assertFalse(needsCode.copy(step = "need_email_link").needsAnswer)
+        assertFalse(needsCode.copy(step = "need_email_link").isFinished)
         assertTrue(needsCode.copy(step = "done").isFinished)
         assertTrue(needsCode.copy(step = "failed").isFinished)
+        assertTrue(needsCode.copy(step = "cancelled").isFinished)
         assertFalse(needsCode.copy(step = "done").needsAnswer)
+        assertTrue(
+            parseFireVpnSignInState(JSONObject("""{"step":"working","password_accepted":true}"""))
+                .passwordAccepted,
+        )
+    }
+
+    @Test
+    fun directSignInAndReauthenticationUseThePinnedApiPayloads() {
+        val direct = buildFireVpnSignInPayload(" person@example.com ", "secret pass ")
+        assertEquals("person@example.com", direct.getString("email"))
+        assertEquals("secret pass ", direct.getString("password"))
+        assertFalse(direct.has("account_id"))
+
+        val reauthentication = buildFireVpnSignInPayload(accountId = "account_123")
+        assertEquals("account_123", reauthentication.getString("account_id"))
+        assertFalse(reauthentication.has("email"))
+        assertFalse(reauthentication.has("password"))
+    }
+
+    @Test
+    fun directSignInDefaultsToApiAndOnlyHttp409TriggersPasswordFallback() {
+        assertEquals(FireVpnSignInMethod.DIRECT, fireVpnSignInMethodFromPreference(null))
+        assertEquals(FireVpnSignInMethod.DIRECT, fireVpnSignInMethodFromPreference("unknown"))
+        assertEquals(FireVpnSignInMethod.BROWSER, fireVpnSignInMethodFromPreference("browser"))
+
+        assertTrue(fireVpnShouldFallbackToPasswordEntry(FireVpnHttpException(409, "any message")))
+        assertFalse(fireVpnShouldFallbackToPasswordEntry(FireVpnHttpException(400, "no stored password")))
     }
 
     @Test

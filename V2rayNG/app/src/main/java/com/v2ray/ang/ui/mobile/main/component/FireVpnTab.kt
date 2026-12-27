@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.mobile.main.component
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,6 +66,8 @@ import com.v2ray.ang.firevpn.FireVpnBrowserSignIn
 import com.v2ray.ang.firevpn.FireVpnConnectionTest
 import com.v2ray.ang.firevpn.FireVpnDashboardApi
 import com.v2ray.ang.firevpn.FireVpnDashboardSnapshot
+import com.v2ray.ang.firevpn.FireVpnDirectSignIn
+import com.v2ray.ang.firevpn.FireVpnSignInMethod
 import com.v2ray.ang.firevpn.FireVpnHomeLocationDisplay
 import com.v2ray.ang.firevpn.FireVpnLocation
 import com.v2ray.ang.firevpn.FireVpnPingEvent
@@ -76,6 +79,8 @@ import com.v2ray.ang.firevpn.fireVpnCountryFlag
 import com.v2ray.ang.firevpn.fireVpnAccountListState
 import com.v2ray.ang.firevpn.fireVpnDashboardShouldLoadSnapshot
 import com.v2ray.ang.firevpn.fireVpnHomeLocationDisplay
+import com.v2ray.ang.firevpn.fireVpnSignInMethodFromPreference
+import com.v2ray.ang.firevpn.fireVpnShouldFallbackToPasswordEntry
 import com.v2ray.ang.firevpn.sortFireVpnLocationsByLatency
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.ui.mobile.AboutActivity
@@ -109,6 +114,15 @@ fun FireVpnTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val signInPreferences = remember(context) {
+        context.getSharedPreferences("firevpn_account_signin", android.content.Context.MODE_PRIVATE)
+    }
+    var chosenSignInMethod by remember(context) {
+        mutableStateOf(fireVpnSignInMethodFromPreference(signInPreferences.getString("method", null)))
+    }
+    var signInMethodForFlow by remember { mutableStateOf(FireVpnSignInMethod.DIRECT) }
+    var signInEmail by remember { mutableStateOf("") }
+    var startedSignIn by remember { mutableStateOf<com.v2ray.ang.firevpn.FireVpnSignInState?>(null) }
     var error by remember { mutableStateOf("") }
     var snapshot by remember { mutableStateOf<FireVpnDashboardSnapshot?>(null) }
     var isLoading by remember { mutableStateOf(false) }
@@ -164,7 +178,23 @@ fun FireVpnTab(
         return null
     }
 
-    fun beginAccountSignIn() {
+    fun updateSignInMethod(method: FireVpnSignInMethod) {
+        chosenSignInMethod = method
+        signInPreferences.edit()
+            .putString("method", if (method == FireVpnSignInMethod.BROWSER) "browser" else "direct")
+            .apply()
+    }
+
+    fun openFireVpnAccountSignup() {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://accounts.firefox.com/")))
+            error = ""
+        } catch (_: Exception) {
+            error = "No browser could open the account creation page."
+        }
+    }
+
+    fun beginAccountSignIn(email: String = "", reauthenticationAccountId: String? = null) {
         if (address.isBlank()) return
         scope.launch {
             val before = refreshSnapshot() ?: snapshot
@@ -178,7 +208,66 @@ fun FireVpnTab(
             accountReadyNotice = null
             signInCompletionChecking = false
             error = ""
-            screen = FireVpnScreen.SIGN_IN
+            signInEmail = email
+            startedSignIn = null
+            signInMethodForFlow = chosenSignInMethod
+            if (reauthenticationAccountId.isNullOrBlank()) {
+                screen = FireVpnScreen.SIGN_IN
+                return@launch
+            }
+            accountActionInProgress = true
+            try {
+                val started = withContext(Dispatchers.IO) {
+                    FireVpnDashboardApi(context, address).startAccountReauthentication(reauthenticationAccountId)
+                }
+                startedSignIn = started
+                signInEmail = started.email.ifBlank { email }
+                signInMethodForFlow = FireVpnSignInMethod.DIRECT
+                screen = FireVpnScreen.SIGN_IN
+            } catch (exception: Exception) {
+                if (fireVpnShouldFallbackToPasswordEntry(exception)) {
+                    signInMethodForFlow = chosenSignInMethod
+                    screen = FireVpnScreen.SIGN_IN
+                } else {
+                    error = exception.message ?: "This account could not be signed in again"
+                    accountIdsBeforeSignIn = null
+                }
+            } finally {
+                accountActionInProgress = false
+            }
+        }
+    }
+
+    fun verifySignedInAccount(accountId: String) {
+        scope.launch {
+            screen = FireVpnScreen.ACCOUNTS
+            signInCompletionChecking = true
+            val previousIds = accountIdsBeforeSignIn
+            val refreshed = refreshSnapshot()
+            accountIdsBeforeSignIn = null
+            signInCompletionChecking = false
+            if (refreshed == null) {
+                error = "Sign-in completed, but the saved account list could not be verified. Refresh Accounts to check its status."
+                return@launch
+            }
+            val readyAccount = refreshed.accounts.firstOrNull { it.id == accountId }
+            if (readyAccount == null) {
+                error = "Sign-in completed, but the service did not confirm the account in the refreshed list."
+                return@launch
+            }
+            error = ""
+            recordActivity("Account sign-in verified")
+            val orderedIds = refreshed.accounts.map { it.id }
+            val addedAtEnd = previousIds?.let { fireVpnAccountWasAddedAtEnd(accountId, it, orderedIds) } == true
+            accountReadyNotice = if (readyAccount.status == "ready") {
+                "Account ready" to if (addedAtEnd) {
+                    "It joined the end of the account order."
+                } else {
+                    "The service confirmed this account in position ${orderedIds.indexOf(accountId) + 1} of the account order."
+                }
+            } else {
+                "Sign-in complete" to "The service saved the account, but its current status is not ready. Review its status under Accounts."
+            }
         }
     }
 
@@ -536,47 +625,32 @@ fun FireVpnTab(
     }
 
     if (screen == FireVpnScreen.SIGN_IN && address.isNotBlank()) {
-        FireVpnBrowserSignIn(
-            address = address,
-            onCancel = { screen = FireVpnScreen.ACCOUNTS },
-            onComplete = { accountId ->
-                scope.launch {
-                    screen = FireVpnScreen.ACCOUNTS
-                    signInCompletionChecking = true
-                    val previousIds = accountIdsBeforeSignIn
-                    val refreshed = refreshSnapshot()
-                    accountIdsBeforeSignIn = null
-                    signInCompletionChecking = false
-                    if (refreshed == null) {
-                        error = "Sign-in completed, but the saved account list could not be verified. Refresh Accounts to check its status."
-                        return@launch
-                    }
-                    val readyAccount = refreshed.accounts.firstOrNull { it.id == accountId }
-                    if (readyAccount == null) {
-                        error = "Sign-in completed, but the service did not confirm the account in the refreshed list."
-                        return@launch
-                    }
-                    error = ""
-                    recordActivity("Account sign-in verified")
-                    val orderedIds = refreshed.accounts.map { it.id }
-                    val addedAtEnd = previousIds?.let {
-                        fireVpnAccountWasAddedAtEnd(accountId, it, orderedIds)
-                    } == true
-                    accountReadyNotice = if (readyAccount.status == "ready") {
-                        "Account ready" to if (addedAtEnd) {
-                            "It joined the end of the account order."
-                        } else {
-                            "The service confirmed this account in position ${orderedIds.indexOf(accountId) + 1} of the account order."
-                        }
-                    } else {
-                        "Sign-in complete" to "The service saved the account, but its current status is not ready. Review its status under Accounts."
-                    }
-                }
-            },
-            modifier = modifier
-                .fillMaxSize()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomInset + 8.dp),
-        )
+        val signInModifier = modifier
+            .fillMaxSize()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomInset + 8.dp)
+        if (signInMethodForFlow == FireVpnSignInMethod.DIRECT) {
+            FireVpnDirectSignIn(
+                address = address,
+                initialEmail = signInEmail,
+                started = startedSignIn,
+                onCancel = { screen = FireVpnScreen.ACCOUNTS },
+                onComplete = ::verifySignedInAccount,
+                onUseBrowser = { email ->
+                    signInEmail = email
+                    startedSignIn = null
+                    signInMethodForFlow = FireVpnSignInMethod.BROWSER
+                },
+                modifier = signInModifier,
+            )
+        } else {
+            FireVpnBrowserSignIn(
+                address = address,
+                email = signInEmail,
+                onCancel = { screen = FireVpnScreen.ACCOUNTS },
+                onComplete = ::verifySignedInAccount,
+                modifier = signInModifier,
+            )
+        }
     } else {
         val contentModifier = modifier
             .fillMaxSize()
@@ -613,6 +687,8 @@ fun FireVpnTab(
                     snapshot = snapshot,
                     isLoading = isLoading || accountActionInProgress,
                     address = address,
+                    signInMethod = chosenSignInMethod,
+                    onSignInMethodChange = ::updateSignInMethod,
                     onBack = { screen = FireVpnScreen.HOME },
                     onRetry = {
                         if (address.isBlank()) {
@@ -623,6 +699,8 @@ fun FireVpnTab(
                         }
                     },
                     onAdd = { prepareFor(FireVpnPendingSection.ACCOUNTS, openSignIn = true) },
+                    onCreateAccount = ::openFireVpnAccountSignup,
+                    onReauthenticate = { id, email -> beginAccountSignIn(email, id) },
                     onActivate = { id -> runAccountAction { it.activateAccount(id) } },
                     onEnable = { id, enabled -> runAccountAction { it.setAccountEnabled(id, enabled) } },
                     onRefresh = { id -> runAccountAction { it.refreshAccount(id) } },
@@ -1160,9 +1238,13 @@ private fun FireVpnAccountsSection(
     snapshot: FireVpnDashboardSnapshot?,
     isLoading: Boolean,
     address: String,
+    signInMethod: FireVpnSignInMethod,
+    onSignInMethodChange: (FireVpnSignInMethod) -> Unit,
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onAdd: () -> Unit,
+    onCreateAccount: () -> Unit,
+    onReauthenticate: (String, String) -> Unit,
     onActivate: (String) -> Unit,
     onEnable: (String, Boolean) -> Unit,
     onRefresh: (String) -> Unit,
@@ -1179,8 +1261,11 @@ private fun FireVpnAccountsSection(
                 accountCount = snapshot?.accountCount ?: 0,
                 enabledAccountCount = snapshot?.enabledAccountCount ?: 0,
                 thresholdPercent = snapshot?.accountSwitchThresholdPercent,
+                signInMethod = signInMethod,
                 isLoading = isLoading,
                 onAdd = onAdd,
+                onSignInMethodChange = onSignInMethodChange,
+                onCreateAccount = onCreateAccount,
             )
         }
         when (listState) {
@@ -1201,7 +1286,7 @@ private fun FireVpnAccountsSection(
             FireVpnAccountListState.EMPTY -> FireVpnPanel {
                 Text("No account has been added yet.", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Choose Add account above to sign up or sign in. The account page and verification stay inside AXNG.",
+                    "Create a new account in your browser if needed, return to AXNG, then add it with the in-app sign-in form.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1214,6 +1299,7 @@ private fun FireVpnAccountsSection(
                         isLoading = isLoading,
                         canMoveUp = index > 0,
                         canMoveDown = index < accounts.lastIndex,
+                        onReauthenticate = { onReauthenticate(account.id, account.email) },
                         onActivate = { onActivate(account.id) },
                         onEnable = { enabled -> onEnable(account.id, enabled) },
                         onRefresh = { onRefresh(account.id) },
@@ -1233,8 +1319,11 @@ private fun FireVpnAccountSetupCard(
     accountCount: Int,
     enabledAccountCount: Int,
     thresholdPercent: Int?,
+    signInMethod: FireVpnSignInMethod,
     isLoading: Boolean,
     onAdd: () -> Unit,
+    onSignInMethodChange: (FireVpnSignInMethod) -> Unit,
+    onCreateAccount: () -> Unit,
 ) {
     FireVpnPanel {
         Text(
@@ -1242,10 +1331,43 @@ private fun FireVpnAccountSetupCard(
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
         )
         Text(
-            "Tap Add account, then choose Sign up if you need a new account or Sign in for an existing one. Verification stays inside AXNG.",
+            "If you need a new account, open the separate browser link and return here. Add account signs in with the method selected below.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        FireVpnPanel {
+            Text("Sign-in method", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                    onSignInMethodChange(FireVpnSignInMethod.DIRECT)
+                }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(
+                    selected = signInMethod == FireVpnSignInMethod.DIRECT,
+                    onClick = { onSignInMethodChange(FireVpnSignInMethod.DIRECT) },
+                )
+                Column {
+                    Text("In-app email and password", style = MaterialTheme.typography.bodyMedium)
+                    Text("Default method; verification stays in AXNG.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                    onSignInMethodChange(FireVpnSignInMethod.BROWSER)
+                }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(
+                    selected = signInMethod == FireVpnSignInMethod.BROWSER,
+                    onClick = { onSignInMethodChange(FireVpnSignInMethod.BROWSER) },
+                )
+                Column {
+                    Text("Optional in-app browser sign-in", style = MaterialTheme.typography.bodyMedium)
+                    Text("Separate from the external account-creation link.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         Text(
             when {
                 enabledAccountCount > 1 && thresholdPercent != null ->
@@ -1265,6 +1387,9 @@ private fun FireVpnAccountSetupCard(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        OutlinedButton(onClick = onCreateAccount, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
+            Text("Create account in browser")
+        }
         Button(onClick = onAdd, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
             Text("Add account")
         }
@@ -1278,6 +1403,7 @@ private fun FireVpnAccountCard(
     isLoading: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    onReauthenticate: () -> Unit,
     onActivate: () -> Unit,
     onEnable: (Boolean) -> Unit,
     onRefresh: () -> Unit,
@@ -1317,11 +1443,12 @@ private fun FireVpnAccountCard(
             OutlinedButton(onClick = onActivate, enabled = !account.active && account.enabled && !isLoading, modifier = Modifier.weight(1f)) {
                 Text(if (account.active) "Selected" else "Make active")
             }
-            OutlinedButton(onClick = onRefresh, enabled = !isLoading, modifier = Modifier.weight(1f)) { Text("Refresh") }
+            OutlinedButton(onClick = onReauthenticate, enabled = !isLoading, modifier = Modifier.weight(1f)) { Text("Sign in again") }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             TextButton(onClick = onMoveUp, enabled = canMoveUp && !isLoading) { Text("Move up") }
             TextButton(onClick = onMoveDown, enabled = canMoveDown && !isLoading) { Text("Move down") }
+            TextButton(onClick = onRefresh, enabled = !isLoading) { Text("Refresh") }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onRemove, enabled = !isLoading) { Text("Remove") }
         }

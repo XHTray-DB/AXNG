@@ -82,6 +82,7 @@ internal data class FireVpnWebChannelResult(
 @Composable
 internal fun FireVpnBrowserSignIn(
     address: String,
+    email: String = "",
     onCancel: () -> Unit,
     onComplete: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -374,7 +375,7 @@ internal fun FireVpnBrowserSignIn(
                                         return true
                                     }
                                 }
-                                loadUrl(fireVpnLoginUrl())
+                                loadUrl(fireVpnLoginUrl(email))
                             }
                         },
                         onRelease = { view ->
@@ -423,12 +424,14 @@ internal fun FireVpnBrowserSignIn(
                 message = current.error.ifBlank { current.message.ifBlank { "Sign-in could not be completed. Try again." } },
                 isError = true,
             )
+        } else if (current?.step == "cancelled") {
+            SignInMessageCard(message = "Sign-in was cancelled.", isError = true)
         }
     }
 }
 
 @Composable
-private fun SignInChallengeCard(
+internal fun SignInChallengeCard(
     state: FireVpnSignInState,
     answer: String,
     answering: Boolean,
@@ -481,7 +484,7 @@ private fun SignInChallengeCard(
 }
 
 @Composable
-private fun SignInMessageCard(message: String, isError: Boolean) {
+internal fun SignInMessageCard(message: String, isError: Boolean) {
     val colors = MaterialTheme.colorScheme
     Surface(
         color = if (isError) colors.errorContainer else colors.surfaceContainerHigh,
@@ -564,12 +567,13 @@ private fun jsValue(value: Any): String = when (value) {
     else -> "null"
 }
 
-private fun fireVpnLoginUrl(): String = Uri.Builder()
+internal fun fireVpnLoginUrl(email: String = ""): String = Uri.Builder()
     .scheme("https")
     .authority("accounts.firefox.com")
     .appendQueryParameter("context", "fx_desktop_v3")
     .appendQueryParameter("service", "sync")
     .appendQueryParameter("action", "email")
+    .apply { if (email.isNotBlank()) appendQueryParameter("email", email.trim()) }
     .build()
     .toString()
 
