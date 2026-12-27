@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.firevpn.FireVpnAccount
+import com.v2ray.ang.firevpn.FireVpnAccountListState
 import com.v2ray.ang.firevpn.FireVpnBrowserSignIn
 import com.v2ray.ang.firevpn.FireVpnDashboardApi
 import com.v2ray.ang.firevpn.FireVpnDashboardSnapshot
@@ -67,6 +68,8 @@ import com.v2ray.ang.firevpn.FireVpnPingEvent
 import com.v2ray.ang.firevpn.FireVpnSelectionMode
 import com.v2ray.ang.firevpn.fireVpnSelectionMode
 import com.v2ray.ang.firevpn.fireVpnCountryFlag
+import com.v2ray.ang.firevpn.fireVpnAccountListState
+import com.v2ray.ang.firevpn.fireVpnDashboardShouldLoadSnapshot
 import com.v2ray.ang.firevpn.sortFireVpnLocationsByLatency
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.ui.mobile.AboutActivity
@@ -131,17 +134,15 @@ fun FireVpnTab(
     }
 
     suspend fun refreshSnapshot() {
-        if (address.isBlank()) return
+        if (!fireVpnDashboardShouldLoadSnapshot(address, state)) return
         val requestedAddress = address
         isLoading = true
         error = ""
         try {
             val loaded = withContext(Dispatchers.IO) { FireVpnDashboardApi(context, requestedAddress).loadSnapshot() }
-            if (address == requestedAddress && state !in setOf(
-                    FireVpnVpnService.STATE_STOPPED,
-                    FireVpnVpnService.STATE_STARTING,
-                )
-            ) snapshot = loaded
+            if (address == requestedAddress && fireVpnDashboardShouldLoadSnapshot(requestedAddress, state)) {
+                snapshot = loaded
+            }
         } catch (exception: Exception) {
             if (address == requestedAddress) error = exception.message ?: "Account and server information could not be loaded"
         } finally {
@@ -220,6 +221,9 @@ fun FireVpnTab(
                 FireVpnPendingSection.USAGE -> FireVpnScreen.USAGE
             }
             if (openSignIn) screen = FireVpnScreen.SIGN_IN
+            if (section == FireVpnPendingSection.ACCOUNTS && !openSignIn) {
+                scope.launch { refreshSnapshot() }
+            }
             return
         }
         if (isXrayRunning) {
@@ -260,8 +264,8 @@ fun FireVpnTab(
         }
     }
 
-    LaunchedEffect(address) {
-        if (address.isNotBlank()) {
+    LaunchedEffect(address, state) {
+        if (fireVpnDashboardShouldLoadSnapshot(address, state)) {
             prepareRequested = false
             refreshSnapshot()
         }
@@ -506,6 +510,14 @@ fun FireVpnTab(
                     isLoading = isLoading || accountActionInProgress,
                     address = address,
                     onBack = { screen = FireVpnScreen.HOME },
+                    onRetry = {
+                        if (address.isBlank()) {
+                            prepareRequested = false
+                            prepareFor(FireVpnPendingSection.ACCOUNTS)
+                        } else {
+                            scope.launch { refreshSnapshot() }
+                        }
+                    },
                     onAdd = { prepareFor(FireVpnPendingSection.ACCOUNTS, openSignIn = true) },
                     onActivate = { id -> runAccountAction { it.activateAccount(id) } },
                     onEnable = { id, enabled -> runAccountAction { it.setAccountEnabled(id, enabled) } },
@@ -925,6 +937,7 @@ private fun FireVpnAccountsSection(
     isLoading: Boolean,
     address: String,
     onBack: () -> Unit,
+    onRetry: () -> Unit,
     onAdd: () -> Unit,
     onActivate: (String) -> Unit,
     onEnable: (String, Boolean) -> Unit,
@@ -933,10 +946,25 @@ private fun FireVpnAccountsSection(
     onMove: (String, Int) -> Unit,
     onBackupImported: () -> Unit,
 ) {
+    val accounts = snapshot?.accounts.orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SubsectionHeader(title = "Accounts", onBack = onBack)
-        if (snapshot == null || snapshot.accounts.isEmpty()) {
-            FireVpnPanel {
+        when (fireVpnAccountListState(snapshot != null, accounts.isNotEmpty(), isLoading)) {
+            FireVpnAccountListState.LOADING -> FireVpnPanel {
+                Text("Loading saved accounts…", style = MaterialTheme.typography.titleMedium)
+            }
+            FireVpnAccountListState.UNAVAILABLE -> FireVpnPanel {
+                Text("Saved account status is unavailable.", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Your saved account has not been changed. Retry to check the account list before signing in again.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(onClick = onRetry, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
+                    Text("Retry")
+                }
+            }
+            FireVpnAccountListState.EMPTY -> FireVpnPanel {
                 Text("No account has been added yet.", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Add an account here. Sign-in and verification stay inside this app; you will not be sent to an external browser.",
@@ -947,24 +975,25 @@ private fun FireVpnAccountsSection(
                     Text("Add account")
                 }
             }
-        } else {
-            snapshot.accounts.forEachIndexed { index, account ->
-                FireVpnAccountCard(
-                    index = index,
-                    account = account,
-                    isLoading = isLoading,
-                    canMoveUp = index > 0,
-                    canMoveDown = index < snapshot.accounts.lastIndex,
-                    onActivate = { onActivate(account.id) },
-                    onEnable = { enabled -> onEnable(account.id, enabled) },
-                    onRefresh = { onRefresh(account.id) },
-                    onRemove = { onRemove(account.id, "Account ${index + 1}") },
-                    onMoveUp = { onMove(account.id, -1) },
-                    onMoveDown = { onMove(account.id, 1) },
-                )
-            }
-            OutlinedButton(onClick = onAdd, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
-                Text("Add another account")
+            FireVpnAccountListState.AVAILABLE -> {
+                accounts.forEachIndexed { index, account ->
+                    FireVpnAccountCard(
+                        index = index,
+                        account = account,
+                        isLoading = isLoading,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < accounts.lastIndex,
+                        onActivate = { onActivate(account.id) },
+                        onEnable = { enabled -> onEnable(account.id, enabled) },
+                        onRefresh = { onRefresh(account.id) },
+                        onRemove = { onRemove(account.id, "Account ${index + 1}") },
+                        onMoveUp = { onMove(index, -1) },
+                        onMoveDown = { onMove(index, 1) },
+                    )
+                }
+                OutlinedButton(onClick = onAdd, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
+                    Text("Add another account")
+                }
             }
         }
         FireVpnBackupControls(address, onBackupImported)

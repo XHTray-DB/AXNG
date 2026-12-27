@@ -297,6 +297,28 @@ internal fun isValidFireVpnDashboardAddress(address: String): Boolean {
     return port in 1..65535
 }
 
+internal enum class FireVpnAccountListState { LOADING, UNAVAILABLE, EMPTY, AVAILABLE }
+
+internal fun fireVpnAccountListState(
+    hasSnapshot: Boolean,
+    hasAccounts: Boolean,
+    isLoading: Boolean,
+): FireVpnAccountListState = when {
+    !hasSnapshot && isLoading -> FireVpnAccountListState.LOADING
+    !hasSnapshot -> FireVpnAccountListState.UNAVAILABLE
+    hasAccounts -> FireVpnAccountListState.AVAILABLE
+    else -> FireVpnAccountListState.EMPTY
+}
+
+internal fun fireVpnDashboardShouldLoadSnapshot(address: String, state: String): Boolean =
+    isValidFireVpnDashboardAddress(address) &&
+        state in setOf(
+            FireVpnVpnService.STATE_READY,
+            FireVpnVpnService.STATE_CONNECTING,
+            FireVpnVpnService.STATE_CONNECTED,
+            FireVpnVpnService.STATE_ERROR,
+        )
+
 internal fun buildFireVpnAccountsUrl(address: String, loginPath: String): String {
     require(isValidFireVpnDashboardAddress(address)) { "FireVPN dashboard address must be local" }
     require(Regex("^/app/login/[A-Za-z0-9_-]{1,128}$").matches(loginPath)) {

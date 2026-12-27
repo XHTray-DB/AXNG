@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -111,12 +112,13 @@ internal fun MainHome(
     } else {
         fireVpnCountryFlag(exitInfo?.country)
     }
-    val fireVpnIpText = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
-        listOf(fireVpnExitInfo?.ipv4, fireVpnExitInfo?.ipv6)
-            .filterNotNull()
-            .filter(Utils::isPureIpAddress)
-            .distinct()
-            .joinToString(" · ")
+    val fireVpnIpv4 = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
+        fireVpnExitInfo?.ipv4?.takeIf(Utils::isPureIpAddress).orEmpty()
+    } else {
+        ""
+    }
+    val fireVpnIpv6 = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
+        fireVpnExitInfo?.ipv6?.takeIf(Utils::isPureIpAddress).orEmpty()
     } else {
         ""
     }
@@ -128,11 +130,7 @@ internal fun MainHome(
     } else {
         "—"
     }
-    val ipText = if (displayEngine == MainConnectionEngine.XRAY) {
-        exitIpForDisplay(xrayActive, exitInfo?.ipAddress)
-    } else {
-        fireVpnIpText
-    }
+    val ipText = exitIpForDisplay(xrayActive, exitInfo?.ipAddress)
     // Measure the Xray connection once after it comes up; never test through the wrong engine.
     LaunchedEffect(xrayActive) {
         if (xrayActive) {
@@ -298,29 +296,46 @@ internal fun MainHome(
                         Text("Recommended · Fastest · Manual", style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
                     }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text("Exit IP", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        Text(
-                            text = ipText.ifEmpty {
-                                if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) "Checking…" else "—"
-                            },
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Exit country", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        Text(
-                            text = fireVpnCountryText,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) colors.secondary else colors.onSurface,
-                        )
-                    }
+                val addressFallback = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) "Checking…" else "—"
+                val exitValueColor = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) colors.secondary else colors.onSurface
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    MainFireVpnExitDetailRow("IPv4", fireVpnIpv4.ifEmpty { addressFallback }, exitValueColor)
+                    MainFireVpnExitDetailRow("IPv6", fireVpnIpv6.ifEmpty { addressFallback }, exitValueColor)
+                    MainFireVpnExitDetailRow("Exit country", fireVpnCountryText, exitValueColor)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MainFireVpnExitDetailRow(label: String, value: String, valueColor: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.width(86.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = valueColor,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

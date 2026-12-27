@@ -36,6 +36,28 @@ class FireVpnDashboardApiTest {
     }
 
     @Test
+    fun unknownAccountSnapshotDoesNotLookLikeAnEmptyAccountList() {
+        assertEquals(FireVpnAccountListState.LOADING, fireVpnAccountListState(false, false, true))
+        assertEquals(FireVpnAccountListState.UNAVAILABLE, fireVpnAccountListState(false, false, false))
+        assertEquals(FireVpnAccountListState.EMPTY, fireVpnAccountListState(true, false, false))
+        assertEquals(FireVpnAccountListState.AVAILABLE, fireVpnAccountListState(true, true, false))
+    }
+
+    @Test
+    fun savedAccountSnapshotReloadsWhenDashboardBecomesReady() {
+        val address = "127.0.0.1:10820"
+        assertFalse(fireVpnDashboardShouldLoadSnapshot(address, FireVpnVpnService.STATE_STOPPED))
+        assertFalse(fireVpnDashboardShouldLoadSnapshot(address, FireVpnVpnService.STATE_STARTING))
+        assertFalse(fireVpnDashboardShouldLoadSnapshot(address, FireVpnVpnService.STATE_STOPPING))
+        assertFalse(fireVpnDashboardShouldLoadSnapshot("", FireVpnVpnService.STATE_READY))
+        assertFalse(fireVpnDashboardShouldLoadSnapshot("10.0.2.2:10820", FireVpnVpnService.STATE_READY))
+        assertTrue(fireVpnDashboardShouldLoadSnapshot(address, FireVpnVpnService.STATE_READY))
+        assertTrue(fireVpnDashboardShouldLoadSnapshot(address, FireVpnVpnService.STATE_CONNECTING))
+        assertTrue(fireVpnDashboardShouldLoadSnapshot(address, FireVpnVpnService.STATE_CONNECTED))
+        assertTrue(fireVpnDashboardShouldLoadSnapshot(address, FireVpnVpnService.STATE_ERROR))
+    }
+
+    @Test
     fun exitInfoUsesTheActualCountryAndAddressesFromConnectedStatus() {
         val exit = parseFireVpnExitInfo(
             JSONObject("""{"exit":{"ipv4":"203.0.113.25","ipv6":"2001:db8::25","country_code":"us","country_name":"United States"}}"""),
