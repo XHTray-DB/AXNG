@@ -86,8 +86,9 @@ internal fun MainHome(
         FireVpnVpnService.STATE_STOPPING,
     )
     val activeEngine = when {
-        fireVpnActive -> MainConnectionEngine.FIREVPN
+        fireVpnState == FireVpnVpnService.STATE_CONNECTED -> MainConnectionEngine.FIREVPN
         isRunning -> MainConnectionEngine.XRAY
+        fireVpnActive -> MainConnectionEngine.FIREVPN
         else -> null
     }
     val displayEngine = activeEngine ?: selectedEngine
@@ -380,14 +381,14 @@ internal fun mainConnectionStatusText(
     selectedEngine: MainConnectionEngine,
     xrayStatus: String,
 ): String = when {
-    fireVpnState == FireVpnVpnService.STATE_STOPPING -> "FireVPN is disconnecting…"
-    fireVpnState == FireVpnVpnService.STATE_CONNECTING || fireVpnState == FireVpnVpnService.STATE_STARTING ->
-        "FireVPN is connecting…"
     fireVpnState == FireVpnVpnService.STATE_CONNECTED && selectedEngine == MainConnectionEngine.XRAY ->
         "FireVPN is active; tap to switch to Xray."
     fireVpnState == FireVpnVpnService.STATE_CONNECTED -> "FireVPN is connected."
     xrayRunning && selectedEngine == MainConnectionEngine.FIREVPN -> "Xray is active; tap to switch to FireVPN."
     xrayRunning -> xrayStatus
+    fireVpnState == FireVpnVpnService.STATE_STOPPING -> "FireVPN is disconnecting…"
+    fireVpnState == FireVpnVpnService.STATE_CONNECTING || fireVpnState == FireVpnVpnService.STATE_STARTING ->
+        "FireVPN is connecting…"
     fireVpnState == FireVpnVpnService.STATE_READY -> "FireVPN is ready to connect."
     fireVpnState == FireVpnVpnService.STATE_ERROR -> "FireVPN needs attention. Open its tab for details."
     selectedEngine == MainConnectionEngine.XRAY -> xrayStatus
