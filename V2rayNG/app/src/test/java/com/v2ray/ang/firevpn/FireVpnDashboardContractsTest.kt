@@ -19,13 +19,41 @@ class FireVpnDashboardContractsTest {
     }
 
     @Test
-    fun signInNavigationStaysOnHttpsAuthenticationOrigin() {
+    fun signInNavigationAllowsThePinnedMozillaGoogleAndAppleHosts() {
         assertTrue(isAllowedFireVpnLoginUrl("https://accounts.firefox.com/signin"))
         assertTrue(isAllowedFireVpnLoginUrl("https://accounts.firefox.com:443/signin"))
+        assertTrue(isAllowedFireVpnLoginUrl("https://accounts.firefox.com/post_verify/third_party_auth/callback"))
+        assertTrue(isAllowedFireVpnLoginUrl("https://cdn.accounts.firefox.com/signin"))
+        assertTrue(isAllowedFireVpnLoginUrl("https://accounts.mozilla.net/signin"))
+        listOf(
+            "accounts.google.com",
+            "accounts.youtube.com",
+            "apis.google.com",
+            "play.google.com",
+            "www.google.com",
+            "ssl.gstatic.com",
+            "www.gstatic.com",
+            "fonts.gstatic.com",
+            "fonts.googleapis.com",
+            "lh3.googleusercontent.com",
+            "appleid.apple.com",
+            "appleid.cdn-apple.com",
+            "idmsa.apple.com",
+            "iforgot.apple.com",
+            "www.apple.com",
+        ).forEach { host ->
+            assertTrue(isAllowedFireVpnLoginUrl("https://$host/auth/authorize"), host)
+        }
+        assertTrue(isAllowedFireVpnLoginUrl("https://appleid.apple.com:443/auth/authorize"))
         assertFalse(isAllowedFireVpnLoginUrl("http://accounts.firefox.com/signin"))
         assertFalse(isAllowedFireVpnLoginUrl("https://example.com/signin"))
         assertFalse(isAllowedFireVpnLoginUrl("https://accounts.firefox.com.evil.test/signin"))
+        assertFalse(isAllowedFireVpnLoginUrl("https://evil.firefox.com.example.test/signin"))
+        assertFalse(isAllowedFireVpnLoginUrl("https://appleid.apple.com.evil.test/auth/authorize"))
+        assertFalse(isAllowedFireVpnLoginUrl("https://accounts.google.com.evil.test/auth/authorize"))
         assertFalse(isAllowedFireVpnLoginUrl("https://user@accounts.firefox.com/signin"))
+        assertFalse(isAllowedFireVpnLoginUrl("https://accounts.google.com:444/auth/authorize"))
+        assertFalse(isAllowedFireVpnLoginUrl("https://appleid.apple.com:444/auth/authorize"))
     }
 
     @Test

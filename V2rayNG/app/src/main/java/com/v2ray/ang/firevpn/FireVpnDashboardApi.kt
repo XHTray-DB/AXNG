@@ -337,10 +337,40 @@ internal fun buildFireVpnAccountsUrl(address: String, loginPath: String): String
 internal fun isValidFireVpnSessionToken(token: String): Boolean =
     Regex("^[0-9a-fA-F]{64}$").matches(token)
 
+private val FIREVPN_SIGN_IN_DOMAIN_FAMILIES = setOf(
+    "firefox.com",
+    "mozilla.com",
+    "mozilla.org",
+    "mozilla.net",
+)
+
+/** The explicit Google and Apple hosts used by the pinned account sign-in flow. */
+private val FIREVPN_SIGN_IN_PROVIDER_HOSTS = setOf(
+    "accounts.google.com",
+    "accounts.youtube.com",
+    "apis.google.com",
+    "play.google.com",
+    "www.google.com",
+    "ssl.gstatic.com",
+    "www.gstatic.com",
+    "fonts.gstatic.com",
+    "fonts.googleapis.com",
+    "lh3.googleusercontent.com",
+    "appleid.apple.com",
+    "appleid.cdn-apple.com",
+    "idmsa.apple.com",
+    "iforgot.apple.com",
+    "www.apple.com",
+)
+
 internal fun isAllowedFireVpnLoginUrl(url: String): Boolean = runCatching {
     val uri = java.net.URI(url)
+    val host = uri.host?.lowercase(Locale.ROOT)?.removeSuffix(".") ?: return@runCatching false
+    val isMozillaAccountHost = FIREVPN_SIGN_IN_DOMAIN_FAMILIES.any { domain ->
+        host == domain || host.endsWith(".$domain")
+    }
     uri.scheme.equals("https", ignoreCase = true) &&
-        uri.host.equals("accounts.firefox.com", ignoreCase = true) &&
+        (isMozillaAccountHost || host in FIREVPN_SIGN_IN_PROVIDER_HOSTS) &&
         uri.userInfo == null && uri.port in listOf(-1, 443)
 }.getOrDefault(false)
 

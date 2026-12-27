@@ -3,6 +3,7 @@ package com.v2ray.ang.firevpn
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SafeBrowsingResponse
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -29,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,8 @@ import androidx.webkit.ProxyController
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewRenderProcess
+import androidx.webkit.WebViewRenderProcessClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -60,6 +64,8 @@ import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 
 private const val FIREVPN_LOGIN_ORIGIN = "https://accounts.firefox.com"
+private const val FIREVPN_RENDERER_UNRESPONSIVE_MESSAGE =
+    "The sign-in page is temporarily unresponsive. Wait briefly or reload the page to continue."
 private const val FIREVPN_LOGIN_USER_AGENT =
     "Mozilla/5.0 (Android 14; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0"
 
@@ -97,6 +103,9 @@ internal fun FireVpnBrowserSignIn(
     var answer by remember { mutableStateOf("") }
     var answering by remember { mutableStateOf(false) }
     var pollRevision by remember { mutableIntStateOf(0) }
+    var webViewGeneration by remember { mutableIntStateOf(0) }
+    var rendererCrashed by remember { mutableStateOf(false) }
+    var rendererUnresponsive by remember { mutableStateOf(false) }
 
     LaunchedEffect(address) {
         localError = ""
@@ -140,7 +149,7 @@ internal fun FireVpnBrowserSignIn(
 
     DisposableEffect(api) {
         onDispose {
-            webViewRef.value?.stopLoading()
+            runCatching { webViewRef.value?.stopLoading() }
             webViewRef.value = null
             scope.launch {
                 if (proxyApplied.value) runCatching { clearFireVpnWebViewProxy(context) }
@@ -196,7 +205,7 @@ internal fun FireVpnBrowserSignIn(
             Column(Modifier.weight(1f)) {
                 Text("Add account", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "Sign in here in AXNG; verification stays on this screen.",
+                    "Create an account or sign in here; verification stays inside AXNG.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -216,79 +225,161 @@ internal fun FireVpnBrowserSignIn(
                 CircularProgressIndicator()
             }
         } else {
-            if (loading && pageError.isBlank()) {
-                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            if (pageError.isNotBlank()) SignInMessageCard(message = pageError, isError = true)
-            AndroidView(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                factory = { viewContext ->
-                    WebView(viewContext).apply {
-                        webViewRef.value = this
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.allowFileAccess = false
-                        settings.allowContentAccess = false
-                        settings.javaScriptCanOpenWindowsAutomatically = false
-                        settings.setSupportMultipleWindows(false)
-                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        settings.userAgentString = FIREVPN_LOGIN_USER_AGENT
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.safeBrowsingEnabled = true
-
-                        WebViewCompat.addDocumentStartJavaScript(
-                            this,
-                            FireVpnFxaWebChannel.hookScript(),
-                            setOf(FIREVPN_LOGIN_ORIGIN),
-                        )
-                        WebViewCompat.addWebMessageListener(
-                            this,
-                            "AxngFxa",
-                            setOf(FIREVPN_LOGIN_ORIGIN),
-                        ) { _, message, sourceOrigin, isMainFrame, replyProxy ->
-                            if (sourceOrigin.scheme == "https" && sourceOrigin.host == "accounts.firefox.com") {
-                                onWebChannelMessage(message, replyProxy, isMainFrame)
-                            }
-                        }
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                if (!request.isForMainFrame) return false
-                                if (isAllowedFireVpnLoginUrl(request.url.toString())) return false
-                                pageError = "This sign-in page tried to leave the secure account site. The navigation was blocked."
-                                return true
-                            }
-
-                            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                                loading = true
-                                pageError = ""
-                            }
-
-                            override fun onPageFinished(view: WebView, url: String?) {
-                                loading = false
-                                if (url != null && isAllowedFireVpnLoginUrl(url)) {
-                                    pageError = ""
-                                }
-                            }
-
-                            override fun onReceivedError(
-                                view: WebView,
-                                request: WebResourceRequest,
-                                error: WebResourceError,
-                            ) {
-                                if (request.isForMainFrame) {
-                                    loading = false
-                                    pageError = "The account sign-in page could not be loaded. Check your connection and retry."
-                                }
-                            }
-                        }
-                        loadUrl(fireVpnLoginUrl())
+            if (rendererCrashed) {
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    SignInMessageCard(
+                        message = pageError.ifBlank { "The sign-in page stopped unexpectedly. Retry to continue." },
+                        isError = true,
+                    )
+                    Button(
+                        onClick = {
+                            pageError = ""
+                            loading = true
+                            rendererCrashed = false
+                            webViewGeneration++
+                        },
+                    ) {
+                        Text("Retry sign-in")
                     }
-                },
-                onRelease = { view ->
-                    view.stopLoading()
-                    view.destroy()
-                    if (webViewRef.value === view) webViewRef.value = null
-                },
-            )
+                }
+            } else {
+                if (loading && pageError.isBlank()) {
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                if (pageError.isNotBlank()) {
+                    SignInMessageCard(message = pageError, isError = true)
+                    OutlinedButton(
+                        onClick = {
+                            pageError = ""
+                            loading = true
+                            rendererUnresponsive = false
+                            webViewGeneration++
+                        },
+                    ) {
+                        Text("Reload sign-in")
+                    }
+                }
+                key(webViewGeneration) {
+                    AndroidView(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        factory = { viewContext ->
+                            WebView(viewContext).apply {
+                                webViewRef.value = this
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                settings.javaScriptCanOpenWindowsAutomatically = false
+                                settings.setSupportMultipleWindows(false)
+                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                settings.userAgentString = FIREVPN_LOGIN_USER_AGENT
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.safeBrowsingEnabled = true
+                                if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_CLIENT_BASIC_USAGE)) {
+                                    WebViewCompat.setWebViewRenderProcessClient(
+                                        this,
+                                        ContextCompat.getMainExecutor(viewContext),
+                                        object : WebViewRenderProcessClient() {
+                                            override fun onRenderProcessUnresponsive(
+                                                view: WebView,
+                                                renderer: WebViewRenderProcess?,
+                                            ) {
+                                                if (webViewRef.value === view) {
+                                                    rendererUnresponsive = true
+                                                    loading = false
+                                                    pageError = FIREVPN_RENDERER_UNRESPONSIVE_MESSAGE
+                                                }
+                                            }
+
+                                            override fun onRenderProcessResponsive(
+                                                view: WebView,
+                                                renderer: WebViewRenderProcess?,
+                                            ) {
+                                                if (webViewRef.value === view) {
+                                                    rendererUnresponsive = false
+                                                    if (pageError == FIREVPN_RENDERER_UNRESPONSIVE_MESSAGE) {
+                                                        pageError = ""
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+
+                                WebViewCompat.addDocumentStartJavaScript(
+                                    this,
+                                    FireVpnFxaWebChannel.hookScript(),
+                                    setOf(FIREVPN_LOGIN_ORIGIN),
+                                )
+                                WebViewCompat.addWebMessageListener(
+                                    this,
+                                    "AxngFxa",
+                                    setOf(FIREVPN_LOGIN_ORIGIN),
+                                ) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+                                    if (sourceOrigin.scheme == "https" && sourceOrigin.host == "accounts.firefox.com") {
+                                        onWebChannelMessage(message, replyProxy, isMainFrame)
+                                    }
+                                }
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                        if (!request.isForMainFrame) return false
+                                        if (isAllowedFireVpnLoginUrl(request.url.toString())) return false
+                                        loading = false
+                                        pageError = "This sign-in page tried to leave the secure account site. The navigation was blocked."
+                                        return true
+                                    }
+
+                                    override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                                        loading = true
+                                        pageError = ""
+                                        rendererUnresponsive = false
+                                    }
+
+                                    override fun onPageFinished(view: WebView, url: String?) {
+                                        loading = false
+                                        if (url != null && isAllowedFireVpnLoginUrl(url)) {
+                                            pageError = ""
+                                        }
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView,
+                                        request: WebResourceRequest,
+                                        error: WebResourceError,
+                                    ) {
+                                        if (request.isForMainFrame) {
+                                            loading = false
+                                            pageError = "The account sign-in page could not be loaded. Check your connection and retry."
+                                        }
+                                    }
+
+                                    override fun onRenderProcessGone(
+                                        view: WebView,
+                                        detail: RenderProcessGoneDetail,
+                                    ): Boolean {
+                                        if (webViewRef.value === view) webViewRef.value = null
+                                        loading = false
+                                        rendererUnresponsive = false
+                                        pageError = "The sign-in page stopped unexpectedly. Retry to continue."
+                                        rendererCrashed = true
+                                        return true
+                                    }
+                                }
+                                loadUrl(fireVpnLoginUrl())
+                            }
+                        },
+                        onRelease = { view ->
+                            runCatching { view.stopLoading() }
+                            runCatching { view.removeAllViews() }
+                            runCatching { view.destroy() }
+                            if (webViewRef.value === view) webViewRef.value = null
+                        },
+                    )
+                }
+            }
         }
 
         val current = signInState
