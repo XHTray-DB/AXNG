@@ -1,9 +1,5 @@
 package com.v2ray.ang.ui.mobile.main.component
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.animateItem
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +30,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -38,9 +39,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,16 +58,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.v2ray.ang.firevpn.FireVpnAccount
 import com.v2ray.ang.firevpn.FireVpnBrowserSignIn
 import com.v2ray.ang.firevpn.FireVpnDashboardApi
 import com.v2ray.ang.firevpn.FireVpnDashboardSnapshot
 import com.v2ray.ang.firevpn.FireVpnLocation
+import com.v2ray.ang.firevpn.FireVpnPingEvent
 import com.v2ray.ang.firevpn.FireVpnSelectionMode
 import com.v2ray.ang.firevpn.fireVpnSelectionMode
+import com.v2ray.ang.firevpn.fireVpnCountryFlag
+import com.v2ray.ang.firevpn.sortFireVpnLocationsByLatency
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -80,6 +84,8 @@ private enum class FireVpnPendingSection { ACCOUNTS, SERVERS, SETTINGS, LOGS, US
 
 @Composable
 fun FireVpnTab(
+    state: String,
+    address: String,
     isXrayRunning: Boolean,
     onPrepare: () -> Unit,
     onConnect: () -> Unit,
@@ -92,14 +98,15 @@ fun FireVpnTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var state by remember(context) { mutableStateOf(FireVpnVpnService.readPersistedState(context)) }
-    var address by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var snapshot by remember { mutableStateOf<FireVpnDashboardSnapshot?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var isApplyingLocation by remember { mutableStateOf(false) }
     var isApplyingSettings by remember { mutableStateOf(false) }
     var isTestingLocations by remember { mutableStateOf(false) }
+    var pendingLocationCodes by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pingCompleted by remember { mutableIntStateOf(0) }
+    var pingTotal by remember { mutableIntStateOf(0) }
     var screen by remember { mutableStateOf(FireVpnScreen.HOME) }
     var usageReturnScreen by remember { mutableStateOf(FireVpnScreen.HOME) }
     var pendingSection by remember { mutableStateOf<FireVpnPendingSection?>(null) }
@@ -125,14 +132,64 @@ fun FireVpnTab(
 
     suspend fun refreshSnapshot() {
         if (address.isBlank()) return
+        val requestedAddress = address
         isLoading = true
         error = ""
         try {
-            snapshot = withContext(Dispatchers.IO) { FireVpnDashboardApi(context, address).loadSnapshot() }
+            val loaded = withContext(Dispatchers.IO) { FireVpnDashboardApi(context, requestedAddress).loadSnapshot() }
+            if (address == requestedAddress && state !in setOf(
+                    FireVpnVpnService.STATE_STOPPED,
+                    FireVpnVpnService.STATE_STARTING,
+                )
+            ) snapshot = loaded
         } catch (exception: Exception) {
-            error = exception.message ?: "Account and server information could not be loaded"
+            if (address == requestedAddress) error = exception.message ?: "Account and server information could not be loaded"
         } finally {
-            isLoading = false
+            if (address == requestedAddress) isLoading = false
+        }
+    }
+
+    fun mergePingLocations(tested: List<FireVpnLocation>) {
+        val current = snapshot ?: return
+        val byCode = tested.associateBy { it.code.uppercase(Locale.ROOT) }
+        snapshot = current.copy(
+            locations = sortFireVpnLocationsByLatency(current.locations.map { location ->
+                val result = byCode[location.code.uppercase(Locale.ROOT)] ?: return@map location
+                location.copy(pingMs = result.pingMs, pingError = result.pingError)
+            }),
+        )
+    }
+
+    fun applyPingEvent(event: FireVpnPingEvent) {
+        when (event) {
+            is FireVpnPingEvent.Started -> {
+                pendingLocationCodes = event.codes.map { it.uppercase(Locale.ROOT) }.toSet()
+                pingCompleted = 0
+                pingTotal = event.codes.size
+            }
+            is FireVpnPingEvent.Location -> {
+                mergePingLocations(
+                    listOf(
+                        FireVpnLocation(
+                            code = event.code,
+                            name = event.code,
+                            city = "",
+                            recommended = false,
+                            pingMs = event.pingMs,
+                            pingError = event.pingError,
+                        ),
+                    ),
+                )
+                pendingLocationCodes = pendingLocationCodes - event.code.uppercase(Locale.ROOT)
+                pingCompleted = (pingCompleted + 1).coerceAtMost(pingTotal)
+            }
+            is FireVpnPingEvent.Finished -> {
+                mergePingLocations(event.locations)
+                pendingLocationCodes = emptySet()
+                pingTotal = maxOf(pingTotal, event.locations.size)
+                pingCompleted = event.locations.size
+            }
+            FireVpnPingEvent.Failed -> error = "Server latency test failed. Please try again."
         }
     }
 
@@ -182,29 +239,13 @@ fun FireVpnTab(
         }
     }
 
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                if (intent.action != FireVpnVpnService.ACTION_STATE) return
-                val nextState = intent.getStringExtra(FireVpnVpnService.EXTRA_STATE) ?: state
-                state = nextState
-                if (nextState == FireVpnVpnService.STATE_STOPPED || nextState == FireVpnVpnService.STATE_STARTING) {
-                    address = ""
-                    snapshot = null
-                } else {
-                    address = intent.getStringExtra(FireVpnVpnService.EXTRA_ADDRESS).orEmpty()
-                }
-                error = intent.getStringExtra(FireVpnVpnService.EXTRA_ERROR).orEmpty()
-                if (nextState == FireVpnVpnService.STATE_ERROR) prepareRequested = false
-            }
+    LaunchedEffect(state, address) {
+        if (state == FireVpnVpnService.STATE_STOPPED || state == FireVpnVpnService.STATE_STARTING) {
+            snapshot = null
+            error = ""
+            isTestingLocations = false
+            pendingLocationCodes = emptySet()
         }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter(FireVpnVpnService.ACTION_STATE),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
-        onDispose { context.unregisterReceiver(receiver) }
     }
 
     LaunchedEffect(state) {
@@ -226,11 +267,11 @@ fun FireVpnTab(
         }
     }
 
-    LaunchedEffect(address, state) {
+    LaunchedEffect(address, state, isTestingLocations) {
         if (address.isNotBlank() && state == FireVpnVpnService.STATE_CONNECTED) {
             while (isActive) {
                 delay(8_000)
-                refreshSnapshot()
+                if (!isTestingLocations) refreshSnapshot()
             }
         }
     }
@@ -367,15 +408,22 @@ fun FireVpnTab(
         if (address.isBlank() || isTestingLocations) return
         isTestingLocations = true
         error = ""
+        pingCompleted = 0
+        pingTotal = 0
+        pendingLocationCodes = snapshot?.locations.orEmpty().map { it.code.uppercase(Locale.ROOT) }.toSet()
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { FireVpnDashboardApi(context, address).refreshLocationDelays() }
+                FireVpnDashboardApi(context, address).refreshLocationDelays { event ->
+                    withContext(Dispatchers.Main.immediate) { applyPingEvent(event) }
+                }
                 recordActivity("Server delays refreshed")
-                refreshSnapshot()
-            } catch (exception: Exception) {
-                error = exception.message ?: "Server delays could not be refreshed"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "Server latency test failed. Please try again."
             } finally {
                 isTestingLocations = false
+                pendingLocationCodes = emptySet()
             }
         }
     }
@@ -436,7 +484,10 @@ fun FireVpnTab(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(bottom = bottomInset + 8.dp)
-            .then(if (screen == FireVpnScreen.LOGS) Modifier else Modifier.verticalScroll(rememberScrollState()))
+            .then(
+                if (screen == FireVpnScreen.LOGS || screen == FireVpnScreen.SERVERS) Modifier
+                else Modifier.verticalScroll(rememberScrollState()),
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp)
         Column(modifier = contentModifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (screen) {
@@ -484,9 +535,13 @@ fun FireVpnTab(
                     onBackupImported = { scope.launch { refreshSnapshot() } },
                 )
                 FireVpnScreen.SERVERS -> FireVpnServersSection(
+                    modifier = Modifier.weight(1f),
                     snapshot = snapshot,
                     isLoading = isLoading || isApplyingLocation,
                     isTestingLocations = isTestingLocations,
+                    pendingLocationCodes = pendingLocationCodes,
+                    pingCompleted = pingCompleted,
+                    pingTotal = pingTotal,
                     onBack = { screen = FireVpnScreen.HOME },
                     onSelect = ::applyLocation,
                     onRefresh = { scope.launch { refreshSnapshot() } },
@@ -621,6 +676,22 @@ private fun FireVpnHomeSection(
     val activeAccount = snapshot?.accounts?.getOrNull(activeAccountIndex)
     val test = snapshot?.lastConnectionTest
     val connected = state == FireVpnVpnService.STATE_CONNECTED
+    val exitAddresses = if (connected) {
+        listOf(snapshot?.exitIpv4.orEmpty(), snapshot?.exitIpv6.orEmpty())
+            .filter(String::isNotBlank)
+            .distinct()
+            .joinToString(" · ")
+    } else {
+        ""
+    }
+    val exitCountryFlag = if (connected) fireVpnCountryFlag(snapshot?.exitCountryCode) else ""
+    val exitCountryName = if (connected) {
+        snapshot?.let { it.exitCountryName.ifBlank { it.exitCountryCode } }
+            ?.ifBlank { if (isLoading) "Checking…" else "Not available" }
+            .orEmpty()
+    } else {
+        ""
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -663,6 +734,29 @@ private fun FireVpnHomeSection(
             isTestingConnection = isTestingConnection,
             isRestartingProxy = isRestartingProxy,
         )
+
+        if (connected) {
+            FireVpnPanel {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (exitCountryFlag.isNotBlank()) {
+                        Text(exitCountryFlag, style = MaterialTheme.typography.headlineMedium)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Exit location", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(exitCountryName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                    }
+                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1f)) {
+                        Text("Exit IP", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(
+                            exitAddresses.ifBlank { if (isLoading) "Checking…" else "Not available" },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FireVpnMetricCard(
@@ -786,12 +880,6 @@ private fun FireVpnHomeSection(
                 "Account time",
                 snapshot?.passSecondsUntilRenewal?.takeIf { it > 0 }?.let(::formatDurationSeconds) ?: "Not available",
             )
-            if (connected) {
-                val exitAddresses = snapshot?.let {
-                    listOf(it.exitIpv4, it.exitIpv6).filter(String::isNotBlank).distinct().joinToString(" · ")
-                }.orEmpty()
-                FireVpnDetailRow("Exit IP", exitAddresses.ifBlank { if (isLoading) "Checking…" else "Not available" })
-            }
             OutlinedButton(onClick = onServers, modifier = Modifier.fillMaxWidth()) {
                 Text("Servers")
             }
@@ -1137,15 +1225,21 @@ private fun FireVpnAccountCard(
 
 @Composable
 private fun FireVpnServersSection(
+    modifier: Modifier = Modifier,
     snapshot: FireVpnDashboardSnapshot?,
     isLoading: Boolean,
     isTestingLocations: Boolean,
+    pendingLocationCodes: Set<String>,
+    pingCompleted: Int,
+    pingTotal: Int,
     onBack: () -> Unit,
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
     onTestDelays: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val rankedLocations = snapshot?.locations?.let(::sortFireVpnLocationsByLatency).orEmpty()
+    val selectionMode = snapshot?.let { fireVpnSelectionMode(it.selectedCountry) }
+    Column(modifier = modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SubsectionHeader(title = "Servers", onBack = onBack)
         FireVpnPanel {
             Text("Current selection", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
@@ -1159,11 +1253,21 @@ private fun FireVpnServersSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(
-                onClick = onTestDelays,
-                enabled = !isLoading && !isTestingLocations,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (isTestingLocations) "Testing server delays…" else "Test server delays") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onTestDelays,
+                    enabled = snapshot != null && !isLoading && !isTestingLocations,
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (isTestingLocations) "Testing live…" else "Test all servers") }
+                if (isTestingLocations) {
+                    Text(
+                        if (pingTotal > 0) "$pingCompleted / $pingTotal tested" else "Starting…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+            }
+            if (isTestingLocations) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
         if (snapshot == null) {
             FireVpnPanel {
@@ -1173,69 +1277,142 @@ private fun FireVpnServersSection(
                 }
             }
         } else {
-            ServerSelectionCard(snapshot, isLoading, onSelect)
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "automatic-server-selection") {
+                    ServerSelectionCard(
+                        selectedMode = selectionMode ?: FireVpnSelectionMode.RECOMMENDED,
+                        isApplying = isLoading,
+                        onSelect = onSelect,
+                    )
+                }
+                item(key = "server-list-heading") {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("All servers", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                        Text(
+                            if (isTestingLocations) "Results move into fastest-first order as each server replies."
+                            else "Test all servers to rank them by measured delay.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (rankedLocations.isEmpty()) {
+                    item(key = "no-server-locations") {
+                        Text("No server locations are available right now.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    items(
+                        items = rankedLocations,
+                        key = { location -> "location-${location.code.uppercase(Locale.ROOT)}" },
+                    ) { location ->
+                        FireVpnServerLocationRow(
+                            location = location,
+                            selected = selectionMode == FireVpnSelectionMode.MANUAL &&
+                                snapshot.selectedCountry.equals(location.code, ignoreCase = true),
+                            enabled = !isLoading,
+                            isPending = isTestingLocations && location.code.uppercase(Locale.ROOT) in pendingLocationCodes,
+                            onClick = { onSelect(location.code) },
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun ServerSelectionCard(
-    snapshot: FireVpnDashboardSnapshot,
+    selectedMode: FireVpnSelectionMode,
     isApplying: Boolean,
     onSelect: (String) -> Unit,
 ) {
-    val mode = fireVpnSelectionMode(snapshot.selectedCountry)
     FireVpnPanel {
         Text("Automatic", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
         FireVpnSelectionRow(
             title = "Recommended",
             subtitle = "Use the provider's recommended server",
-            selected = mode == FireVpnSelectionMode.RECOMMENDED,
+            selected = selectedMode == FireVpnSelectionMode.RECOMMENDED,
             enabled = !isApplying,
             onClick = { onSelect("") },
         )
         FireVpnSelectionRow(
             title = "Fastest",
             subtitle = "Automatically choose the lowest measured delay",
-            selected = mode == FireVpnSelectionMode.FASTEST,
+            selected = selectedMode == FireVpnSelectionMode.FASTEST,
             enabled = !isApplying,
             onClick = { onSelect("fastest") },
         )
     }
-    FireVpnPanel {
-        Text("All servers", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-        if (snapshot.locations.isEmpty()) {
-            Text("No server locations are available right now.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            snapshot.locations.forEach { location ->
-                val subtitle = buildString {
-                    if (location.city.isNotBlank()) append(location.city)
-                    when {
-                        location.pingMs > 0 -> {
-                            if (isNotEmpty()) append(" · ")
-                            append(location.pingMs).append(" ms")
-                        }
-                        location.pingError.isNotBlank() -> {
-                            if (isNotEmpty()) append(" · ")
-                            append("Delay unavailable")
-                        }
-                    }
-                    if (location.recommended) {
-                        if (isNotEmpty()) append(" · ")
-                        append("Recommended")
-                    }
-                }
-                FireVpnSelectionRow(
-                    title = if (location.city.isBlank()) location.name else "${location.name} · ${location.city}",
-                    subtitle = subtitle,
-                    selected = mode == FireVpnSelectionMode.MANUAL &&
-                        snapshot.selectedCountry.equals(location.code, ignoreCase = true),
-                    enabled = !isApplying,
-                    onClick = { onSelect(location.code) },
+}
+
+@Composable
+private fun FireVpnServerLocationRow(
+    location: FireVpnLocation,
+    selected: Boolean,
+    enabled: Boolean,
+    isPending: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    val flag = fireVpnCountryFlag(location.code)
+    val latencyText = when {
+        location.pingMs > 0 -> "${location.pingMs} ms"
+        location.pingError.isNotBlank() -> "Unavailable"
+        else -> "—"
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth().animateItem(),
+        shape = shape,
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            RadioButton(selected = selected, onClick = onClick, enabled = enabled)
+            Box(
+                modifier = Modifier.size(42.dp).clip(CircleShape).background(colors.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = flag.ifBlank { location.code.take(2).uppercase(Locale.ROOT) },
+                    style = if (flag.isNotBlank()) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelMedium,
+                    color = colors.onSecondaryContainer,
                 )
             }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    if (location.city.isBlank()) location.name else "${location.name} · ${location.city}",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    location.code.uppercase(Locale.ROOT) + if (location.recommended) " · Recommended" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (isPending) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(
+                        latencyText,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (location.pingMs > 0) colors.secondary else colors.onSurfaceVariant,
+                    )
+                }
+                if (isPending) Text("Testing", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            }
         }
-        if (isApplying) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
     }
 }
 

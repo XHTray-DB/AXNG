@@ -5,11 +5,14 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class FireVpnLocation(
     val code: String,
@@ -19,6 +22,40 @@ internal data class FireVpnLocation(
     val pingMs: Int,
     val pingError: String,
 )
+
+internal data class FireVpnExitInfo(
+    val ipv4: String,
+    val ipv6: String,
+    val countryCode: String,
+    val countryName: String,
+)
+
+internal sealed interface FireVpnPingEvent {
+    data class Started(val codes: List<String>) : FireVpnPingEvent
+    data class Location(val code: String, val pingMs: Int, val pingError: String) : FireVpnPingEvent
+    data class Finished(
+        val locations: List<FireVpnLocation>,
+        val pingedAtMillis: Long?,
+        val pingedThroughWarp: Boolean,
+    ) : FireVpnPingEvent
+    data object Failed : FireVpnPingEvent
+}
+
+internal fun fireVpnCountryFlag(code: String?): String {
+    val country = code?.trim()?.uppercase(Locale.ROOT).orEmpty()
+    if (country.length != 2 || !country.all { it in 'A'..'Z' }) return ""
+    return buildString {
+        country.forEach { appendCodePoint(0x1F1E6 + (it - 'A')) }
+    }
+}
+
+internal fun sortFireVpnLocationsByLatency(locations: List<FireVpnLocation>): List<FireVpnLocation> =
+    locations.sortedWith(
+        compareBy<FireVpnLocation> { if (it.pingMs > 0) 0 else 1 }
+            .thenBy { it.pingMs.takeIf { ping -> ping > 0 } ?: Int.MAX_VALUE }
+            .thenBy { it.name.lowercase(Locale.ROOT) }
+            .thenBy { it.code.uppercase(Locale.ROOT) },
+    )
 
 /** No email or other account-identifying data is exposed by the native list. */
 internal data class FireVpnAccount(
@@ -231,6 +268,8 @@ internal data class FireVpnDashboardSnapshot(
     val exitIpv4: String,
     val exitIpv6: String,
     val settings: FireVpnNativeSettings,
+    val exitCountryCode: String = "",
+    val exitCountryName: String = "",
 ) {
     val needsAccountAttention: Boolean
         get() = accountCount == 0 || accountStateCode == "no_usable_account" ||
@@ -239,6 +278,9 @@ internal data class FireVpnDashboardSnapshot(
 
     val activeAccountReady: Boolean
         get() = accounts.any { it.active && it.enabled && it.status == "ready" }
+
+    val exitInfo: FireVpnExitInfo
+        get() = FireVpnExitInfo(exitIpv4, exitIpv6, exitCountryCode, exitCountryName)
 }
 
 internal enum class FireVpnSelectionMode { RECOMMENDED, FASTEST, MANUAL }
@@ -284,6 +326,69 @@ internal fun parseFireVpnTimestampMillis(value: String): Long? = runCatching {
     }.parse(match.groupValues[1])?.time
 }.getOrNull()
 
+internal fun parseFireVpnExitInfo(status: JSONObject): FireVpnExitInfo {
+    val exit = status.optJSONObject("exit") ?: JSONObject()
+    val rawCountryCode = exit.optString("country_code").trim().uppercase(Locale.ROOT)
+    val countryCode = rawCountryCode.takeIf { it.length == 2 && it.all { char -> char in 'A'..'Z' } }.orEmpty()
+    return FireVpnExitInfo(
+        ipv4 = exit.optString("ipv4"),
+        ipv6 = exit.optString("ipv6"),
+        countryCode = countryCode,
+        countryName = exit.optString("country_name").trim(),
+    )
+}
+
+internal fun parseFireVpnLocations(payload: JSONObject): List<FireVpnLocation> {
+    val array = payload.optJSONArray("locations") ?: JSONArray()
+    return buildList(array.length()) {
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val code = item.optString("code").trim()
+            if (code.isBlank()) continue
+            add(
+                FireVpnLocation(
+                    code = code,
+                    name = item.optString("name").ifBlank { code },
+                    city = item.optString("city"),
+                    recommended = item.optBoolean("recommended"),
+                    pingMs = item.optInt("ping_ms").coerceAtLeast(0),
+                    pingError = item.optString("ping_error").ifBlank { item.optString("error") },
+                ),
+            )
+        }
+    }
+}
+
+internal fun parseFireVpnPingEvent(line: String): FireVpnPingEvent? {
+    val event = runCatching { JSONObject(line) }.getOrNull() ?: return null
+    return when (event.optString("type")) {
+        "start" -> {
+            val codes = event.optJSONArray("codes") ?: JSONArray()
+            FireVpnPingEvent.Started(buildList(codes.length()) {
+                for (index in 0 until codes.length()) codes.optString(index).takeIf(String::isNotBlank)?.let(::add)
+            })
+        }
+        "location" -> event.optJSONObject("location")?.let { location ->
+            val code = location.optString("code").trim()
+            if (code.isBlank()) return null
+            FireVpnPingEvent.Location(
+                code = code,
+                pingMs = location.optInt("ping_ms").coerceAtLeast(0),
+                pingError = location.optString("error").ifBlank { location.optString("ping_error") },
+            )
+        }
+        "result" -> event.optJSONObject("result")?.let { result ->
+            FireVpnPingEvent.Finished(
+                locations = parseFireVpnLocations(result),
+                pingedAtMillis = parseFireVpnTimestampMillis(result.optString("pinged_at")),
+                pingedThroughWarp = result.optBoolean("pinged_through_warp"),
+            )
+        }
+        "error" -> FireVpnPingEvent.Failed
+        else -> null
+    }
+}
+
 internal fun redactFireVpnLogMessage(message: String): String {
     val accountEvent = Regex("(?i)\\b(account|accounts|sign[-_ ]?in|signin|reauth|quota|email)\\b")
     if (accountEvent.containsMatchIn(message)) return "<account event hidden>"
@@ -319,6 +424,7 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
         val pass = status.optJSONObject("pass") ?: JSONObject()
         val exit = status.optJSONObject("exit") ?: JSONObject()
         val lastTestJson = status.optJSONObject("last_test")
+        val exitInfo = parseFireVpnExitInfo(status)
         val accounts = parseAccounts(accountsJson)
         val needsSignIn = accounts.count {
             it.enabled && (it.status == "reauth_required" || it.reasonCode == "not_entitled")
@@ -343,19 +449,19 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
             downloadRateBytesPerSecond = traffic.optLong("down_rate"),
             passSecondsUntilRenewal = pass.optLong("seconds_until_expiry"),
             lastConnectionTest = lastTestJson?.let(::parseConnectionTest),
-            exitIpv4 = exit.optString("ipv4").ifBlank {
-                lastTestJson?.takeIf { it.optBoolean("ok") }?.optString("exit_ipv4").orEmpty()
-            },
-            exitIpv6 = exit.optString("ipv6").ifBlank {
-                lastTestJson?.takeIf { it.optBoolean("ok") }?.optString("exit_ipv6").orEmpty()
-            },
+            exitIpv4 = exitInfo.ipv4,
+            exitIpv6 = exitInfo.ipv6,
             settings = parseNativeSettings(
                 config,
                 accountsResponse.optDouble("switch_threshold_percent", 95.0).toInt(),
                 warpStatus,
             ),
+            exitCountryCode = exitInfo.countryCode,
+            exitCountryName = exitInfo.countryName,
         )
     }
+
+    fun loadExitInfo(): FireVpnExitInfo = parseFireVpnExitInfo(requestJson("GET", "/api/status"))
 
     fun testConnection(): FireVpnConnectionTest =
         parseConnectionTest(requestJson("POST", "/api/test", JSONObject()))
@@ -609,15 +715,88 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
         }
     }
 
-    fun refreshLocationDelays(): List<FireVpnLocation> {
-        val payload = requestJson(
-            "POST",
-            "/api/locations/ping",
-            JSONObject().put("codes", JSONArray()).put("fresh", false),
-            readTimeoutMs = 120_000,
-        )
-        return parseFireVpnLocations(payload)
-    }
+    suspend fun refreshLocationDelays(onEvent: suspend (FireVpnPingEvent) -> Unit): List<FireVpnLocation> =
+        withContext(Dispatchers.IO) {
+            val token = tokenFile.readText().trim()
+            check(token.isNotBlank()) { "The local connection token is missing" }
+            val connection = (URL("http://$address/api/locations/ping").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 5_000
+                readTimeout = 120_000
+                useCaches = false
+                instanceFollowRedirects = false
+                doOutput = true
+                setRequestProperty("Accept", "application/x-ndjson, application/json")
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("X-Local-Token", token)
+            }
+            try {
+                val requestBody = JSONObject()
+                    .put("codes", JSONArray())
+                    .put("fresh", true)
+                    .put("stream", true)
+                    .toString()
+                connection.outputStream.use { it.write(requestBody.toByteArray(Charsets.UTF_8)) }
+                val responseCode = connection.responseCode
+                if (responseCode !in 200..299) {
+                    connection.errorStream?.use { it.readBytes() }
+                    throw IOException("Server latency test request failed (HTTP $responseCode)")
+                }
+                if (connection.contentType.orEmpty().contains("ndjson", ignoreCase = true)) {
+                    val observed = linkedMapOf<String, FireVpnLocation>()
+                    var finalLocations: List<FireVpnLocation>? = null
+                    connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isBlank()) continue
+                            val event = parseFireVpnPingEvent(line) ?: continue
+                            when (event) {
+                                is FireVpnPingEvent.Started -> Unit
+                                is FireVpnPingEvent.Location -> {
+                                    observed[event.code.uppercase(Locale.ROOT)] = FireVpnLocation(
+                                        code = event.code,
+                                        name = event.code,
+                                        city = "",
+                                        recommended = false,
+                                        pingMs = event.pingMs,
+                                        pingError = event.pingError,
+                                    )
+                                }
+                                is FireVpnPingEvent.Finished -> {
+                                    finalLocations = event.locations
+                                    event.locations.forEach { observed[it.code.uppercase(Locale.ROOT)] = it }
+                                }
+                                FireVpnPingEvent.Failed -> {
+                                    onEvent(event)
+                                    throw IOException("Server latency test failed")
+                                }
+                            }
+                            onEvent(event)
+                        }
+                    }
+                    finalLocations ?: observed.values.toList()
+                } else {
+                    val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val payload = if (body.isBlank()) JSONObject() else JSONObject(body)
+                    val locations = parseFireVpnLocations(payload)
+                    onEvent(FireVpnPingEvent.Started(locations.map(FireVpnLocation::code)))
+                    locations.forEach { location ->
+                        onEvent(FireVpnPingEvent.Location(location.code, location.pingMs, location.pingError))
+                    }
+                    onEvent(
+                        FireVpnPingEvent.Finished(
+                            locations = locations,
+                            pingedAtMillis = parseFireVpnTimestampMillis(payload.optString("pinged_at")),
+                            pingedThroughWarp = payload.optBoolean("pinged_through_warp"),
+                        ),
+                    )
+                    locations
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
 
     fun exportAccountBackup(): ByteArray = requestBytes("GET", "/api/backup")
 
@@ -663,27 +842,6 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
                     quotaResetAtMillis = item.optJSONObject("usage")?.optString("reset_at")?.let(::parseFireVpnTimestampMillis),
                 ),
             )
-        }
-    }
-
-    private fun parseFireVpnLocations(payload: JSONObject): List<FireVpnLocation> {
-        val array = payload.optJSONArray("locations") ?: JSONArray()
-        return buildList(array.length()) {
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val code = item.optString("code")
-                if (code.isBlank()) continue
-                add(
-                    FireVpnLocation(
-                        code = code,
-                        name = item.optString("name").ifBlank { code },
-                        city = item.optString("city"),
-                        recommended = item.optBoolean("recommended"),
-                        pingMs = item.optInt("ping_ms"),
-                        pingError = item.optString("ping_error").ifBlank { item.optString("error") },
-                    ),
-                )
-            }
         }
     }
 

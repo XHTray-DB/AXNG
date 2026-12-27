@@ -243,7 +243,7 @@ class FireVpnVpnService : VpnService() {
         runCatching { Libv2ray.firevpnDashboardAddress() }.getOrDefault("")
 
     private fun sendState(state: String, address: String = "", error: String = "") {
-        persistState(state)
+        persistState(state, address)
         sendBroadcast(
             Intent(ACTION_STATE)
                 .setPackage(packageName)
@@ -263,17 +263,24 @@ class FireVpnVpnService : VpnService() {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(label))
     }
 
-    private fun persistState(state: String) {
+    private fun persistState(state: String, address: String = "") {
         runCatching {
             val directory = File(filesDir, "firevpn")
             if (!directory.exists()) directory.mkdirs()
-            val target = File(directory, STATE_FILE)
-            val temporary = File(directory, "$STATE_FILE.tmp")
-            temporary.writeText(state)
-            if (!temporary.renameTo(target)) {
-                target.writeText(state)
-                temporary.delete()
+            fun writeAtomically(name: String, value: String) {
+                val target = File(directory, name)
+                val temporary = File(directory, "$name.tmp")
+                temporary.writeText(value)
+                if (!temporary.renameTo(target)) {
+                    target.writeText(value)
+                    temporary.delete()
+                }
             }
+            writeAtomically(STATE_FILE, state)
+            val savedAddress = address.takeIf {
+                state != STATE_STOPPED && state != STATE_STARTING && isValidFireVpnDashboardAddress(it)
+            }.orEmpty()
+            writeAtomically(DASHBOARD_ADDRESS_FILE, savedAddress)
         }.onFailure { Log.w(TAG, "FireVPN service state could not be persisted", it) }
     }
 
@@ -377,6 +384,15 @@ class FireVpnVpnService : VpnService() {
             return saved.takeIf { it in allowedStates } ?: STATE_STOPPED
         }
 
+        fun readPersistedDashboardAddress(context: android.content.Context): String {
+            val state = readPersistedState(context)
+            if (state !in setOf(STATE_READY, STATE_CONNECTING, STATE_CONNECTED, STATE_ERROR)) return ""
+            val address = runCatching {
+                File(File(context.filesDir, "firevpn"), DASHBOARD_ADDRESS_FILE).readText().trim()
+            }.getOrDefault("")
+            return address.takeIf(::isValidFireVpnDashboardAddress).orEmpty()
+        }
+
         const val ACTION_INIT = "com.axng.app.firevpn.INIT"
         const val ACTION_CONNECT = "com.axng.app.firevpn.CONNECT"
         const val ACTION_DISCONNECT = "com.axng.app.firevpn.DISCONNECT"
@@ -387,6 +403,7 @@ class FireVpnVpnService : VpnService() {
         const val EXTRA_ADDRESS = "address"
         const val EXTRA_ERROR = "error"
         const val STATE_FILE = "service-state"
+        const val DASHBOARD_ADDRESS_FILE = "dashboard-address"
         const val STATE_READY = "ready"
         const val STATE_STARTING = "starting"
         const val STATE_CONNECTING = "connecting"

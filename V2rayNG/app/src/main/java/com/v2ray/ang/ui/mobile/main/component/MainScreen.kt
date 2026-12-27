@@ -39,7 +39,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.v2ray.ang.firevpn.FireVpnDashboardApi
+import com.v2ray.ang.firevpn.FireVpnExitInfo
 import com.v2ray.ang.firevpn.FireVpnVpnService
+import com.v2ray.ang.firevpn.isValidFireVpnDashboardAddress
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
@@ -47,8 +50,12 @@ import com.v2ray.ang.ui.mobile.compose.QRCodeDialog
 import com.v2ray.ang.ui.mobile.compose.SubscriptionUpdateDialog
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.vm.MainViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MainScreen(
@@ -70,6 +77,10 @@ fun MainScreen(
     var fireVpnState by remember(context) {
         mutableStateOf(FireVpnVpnService.readPersistedState(context))
     }
+    var fireVpnAddress by remember(context) {
+        mutableStateOf(FireVpnVpnService.readPersistedDashboardAddress(context))
+    }
+    var fireVpnExitInfo by remember(context) { mutableStateOf<FireVpnExitInfo?>(null) }
     var selectedEngine by rememberSaveable {
         mutableStateOf(mainConnectionEngineFromPreference(MmkvManager.decodeSettingsString(PREF_CONNECTION_ENGINE)))
     }
@@ -87,8 +98,16 @@ fun MainScreen(
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 if (intent.action == FireVpnVpnService.ACTION_STATE) {
-                    fireVpnState = intent.getStringExtra(FireVpnVpnService.EXTRA_STATE)
+                    val nextState = intent.getStringExtra(FireVpnVpnService.EXTRA_STATE)
                         ?: FireVpnVpnService.readPersistedState(context)
+                    fireVpnState = nextState
+                    fireVpnAddress = if (nextState == FireVpnVpnService.STATE_STOPPED ||
+                        nextState == FireVpnVpnService.STATE_STARTING
+                    ) {
+                        ""
+                    } else {
+                        intent.getStringExtra(FireVpnVpnService.EXTRA_ADDRESS).orEmpty()
+                    }
                 }
             }
         }
@@ -99,6 +118,24 @@ fun MainScreen(
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         onDispose { context.unregisterReceiver(receiver) }
+    }
+
+    LaunchedEffect(fireVpnState, fireVpnAddress) {
+        fireVpnExitInfo = null
+        if (fireVpnState != FireVpnVpnService.STATE_CONNECTED ||
+            !isValidFireVpnDashboardAddress(fireVpnAddress)
+        ) return@LaunchedEffect
+        val requestedAddress = fireVpnAddress
+        while (isActive) {
+            val currentExit = withContext(Dispatchers.IO) {
+                runCatching { FireVpnDashboardApi(context, requestedAddress).loadExitInfo() }.getOrNull()
+            }
+            if (fireVpnState != FireVpnVpnService.STATE_CONNECTED || fireVpnAddress != requestedAddress) {
+                return@LaunchedEffect
+            }
+            fireVpnExitInfo = currentExit
+            delay(10_000)
+        }
     }
 
     val isDarkTheme = LocalDarkTheme.current
@@ -314,6 +351,7 @@ fun MainScreen(
                         downBytesPerSec = speed.down,
                         bottomInset = bottomBarHeight,
                         fireVpnState = fireVpnState,
+                        fireVpnExitInfo = fireVpnExitInfo,
                         selectedEngine = selectedEngine,
                         onSelectEngine = { engine ->
                             selectedEngine = engine
@@ -331,7 +369,14 @@ fun MainScreen(
                         },
                         onTest = { onAction(MainAction.TestCurrentServer) },
                         onOpenServers = {
-                            tab = if (selectedEngine == MainConnectionEngine.XRAY) MAIN_TAB_SERVERS else MAIN_TAB_FIREVPN
+                            val activeEngine = when {
+                                mainConnectionEngineIsActive(MainConnectionEngine.FIREVPN, isRunning, fireVpnState) ->
+                                    MainConnectionEngine.FIREVPN
+                                mainConnectionEngineIsActive(MainConnectionEngine.XRAY, isRunning, fireVpnState) ->
+                                    MainConnectionEngine.XRAY
+                                else -> selectedEngine
+                            }
+                            tab = if (activeEngine == MainConnectionEngine.XRAY) MAIN_TAB_SERVERS else MAIN_TAB_FIREVPN
                         },
                         onProClick = { onNavigate(MainDestination.About) },
                         modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
@@ -339,6 +384,8 @@ fun MainScreen(
                 }
                 if (tab == MAIN_TAB_FIREVPN) {
                     FireVpnTab(
+                        state = fireVpnState,
+                        address = fireVpnAddress,
                         isXrayRunning = isRunning,
                         onPrepare = onFireVpnPrepare,
                         onConnect = onFireVpnConnect,

@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.ui.mobile.main.component.MainConnectionEngine
+import com.v2ray.ang.ui.mobile.main.component.fireVpnConnectionLabel
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineFromPreference
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineIsActive
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionStatusText
@@ -42,5 +43,16 @@ class MainConnectionEngineTest {
     fun sharedHomeStatusReportsTheActuallyRunningEngineDuringHandoff() {
         assertEquals("FireVPN is active; tap to switch to Xray.", mainConnectionStatusText(false, "connected", MainConnectionEngine.XRAY, "Xray idle"))
         assertEquals("Xray is active; tap to switch to FireVPN.", mainConnectionStatusText(true, "starting", MainConnectionEngine.FIREVPN, "Xray connected"))
+    }
+
+    @Test
+    fun fireVpnConnectionCardUsesPreciseTransitionLabels() {
+        assertEquals("Connecting…", fireVpnConnectionLabel("starting"))
+        assertEquals("Connecting…", fireVpnConnectionLabel("connecting"))
+        assertEquals("Disconnecting…", fireVpnConnectionLabel("stopping"))
+        assertEquals("Connected", fireVpnConnectionLabel("connected"))
+        assertEquals("Ready", fireVpnConnectionLabel("ready"))
+        assertEquals("Needs attention", fireVpnConnectionLabel("error"))
+        assertEquals("Not connected", fireVpnConnectionLabel("stopped"))
     }
 }

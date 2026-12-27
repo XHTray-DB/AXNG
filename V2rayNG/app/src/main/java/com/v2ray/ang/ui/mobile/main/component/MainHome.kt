@@ -36,6 +36,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
+import com.v2ray.ang.firevpn.FireVpnExitInfo
+import com.v2ray.ang.firevpn.FireVpnVpnService
+import com.v2ray.ang.firevpn.fireVpnCountryFlag
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.util.Utils
@@ -56,6 +59,7 @@ fun MainHome(
     downBytesPerSec: Long,
     bottomInset: Dp,
     fireVpnState: String,
+    fireVpnExitInfo: FireVpnExitInfo?,
     selectedEngine: MainConnectionEngine,
     onSelectEngine: (MainConnectionEngine) -> Unit,
     onToggle: () -> Unit,
@@ -75,11 +79,24 @@ fun MainHome(
     } else {
         Regex("(\\d+)\\s*ms", RegexOption.IGNORE_CASE).find(displayText)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
     }
-    // Exit IP and country (looked up through the proxy once it is up).
+    val fireVpnActive = fireVpnState in setOf(
+        FireVpnVpnService.STATE_STARTING,
+        FireVpnVpnService.STATE_CONNECTING,
+        FireVpnVpnService.STATE_CONNECTED,
+        FireVpnVpnService.STATE_STOPPING,
+    )
+    val activeEngine = when {
+        fireVpnActive -> MainConnectionEngine.FIREVPN
+        isRunning -> MainConnectionEngine.XRAY
+        else -> null
+    }
+    val displayEngine = activeEngine ?: selectedEngine
+    val xrayActive = activeEngine == MainConnectionEngine.XRAY
+    // Xray exit data is fetched only while Xray owns the tunnel.
     var exitInfo by remember { mutableStateOf<SpeedtestManager.RemoteEndpointInfo?>(null) }
-    LaunchedEffect(isRunning, selectedGuid) {
+    LaunchedEffect(xrayActive, selectedGuid) {
         exitInfo = null
-        if (isRunning) {
+        if (xrayActive) {
             while (true) {
                 exitInfo = withContext(Dispatchers.IO) {
                     runCatching { SpeedtestManager.getRemoteIPInfo() }.getOrNull()
@@ -88,26 +105,44 @@ fun MainHome(
             }
         }
     }
-    val flag = countryFlag(exitInfo?.country)
-    // Measure the connection once after it comes up, so status and latency fill in on their own.
-    LaunchedEffect(isRunning) {
-        if (isRunning) {
+    val flag = if (displayEngine == MainConnectionEngine.FIREVPN) {
+        fireVpnCountryFlag(fireVpnExitInfo?.countryCode)
+    } else {
+        fireVpnCountryFlag(exitInfo?.country)
+    }
+    val fireVpnIpText = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
+        listOf(fireVpnExitInfo?.ipv4, fireVpnExitInfo?.ipv6)
+            .filterNotNull()
+            .filter(Utils::isPureIpAddress)
+            .distinct()
+            .joinToString(" · ")
+    } else {
+        ""
+    }
+    val fireVpnCountryText = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
+        listOf(flag, fireVpnExitInfo?.countryName.orEmpty())
+            .filter(String::isNotBlank)
+            .joinToString(" ")
+            .ifBlank { "Checking…" }
+    } else {
+        "—"
+    }
+    val ipText = if (displayEngine == MainConnectionEngine.XRAY) {
+        exitIpForDisplay(xrayActive, exitInfo?.ipAddress)
+    } else {
+        fireVpnIpText
+    }
+    // Measure the Xray connection once after it comes up; never test through the wrong engine.
+    LaunchedEffect(xrayActive) {
+        if (xrayActive) {
             delay(2000)
             onTest()
         }
     }
-    val serverName = if (selectedEngine == MainConnectionEngine.XRAY) {
+    val serverName = if (displayEngine == MainConnectionEngine.XRAY) {
         profile?.remarks.orEmpty().ifEmpty { "No server selected" }
     } else {
         "FireVPN"
-    }
-    val ipText = exitIpForDisplay(isRunning && selectedEngine == MainConnectionEngine.XRAY, exitInfo?.ipAddress)
-    val fireVpnActive = fireVpnState == "connected" || fireVpnState == "connecting" ||
-        fireVpnState == "starting" || fireVpnState == "stopping"
-    val activeEngine = when {
-        isRunning -> MainConnectionEngine.XRAY
-        fireVpnActive -> MainConnectionEngine.FIREVPN
-        else -> null
     }
     val homeStatusText = mainConnectionStatusText(isRunning, fireVpnState, selectedEngine, displayText)
     val cardShape = RoundedCornerShape(24.dp)
@@ -219,7 +254,7 @@ fun MainHome(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (selectedEngine == MainConnectionEngine.XRAY) "Select Xray server" else "Open FireVPN server settings",
+                        text = if (displayEngine == MainConnectionEngine.XRAY) "Select Xray server" else "Open FireVPN server settings",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
@@ -227,7 +262,7 @@ fun MainHome(
                 Text(text = "›", style = MaterialTheme.typography.headlineMedium, color = colors.onSurfaceVariant)
             }
             Spacer(Modifier.height(10.dp))
-            if (selectedEngine == MainConnectionEngine.XRAY) {
+            if (displayEngine == MainConnectionEngine.XRAY) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
                         Text("Latency", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
@@ -252,14 +287,35 @@ fun MainHome(
                     Column {
                         Text("Connection", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                         Text(
-                            text = if (fireVpnActive) "Active" else "Not connected",
+                            text = fireVpnConnectionLabel(fireVpnState),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (fireVpnActive) colors.secondary else colors.onSurface,
+                            color = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) colors.secondary else colors.onSurface,
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("Server options", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                         Text("Recommended · Fastest · Manual", style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("Exit IP", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(
+                            text = ipText.ifEmpty {
+                                if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) "Checking…" else "—"
+                            },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Exit country", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(
+                            text = fireVpnCountryText,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) colors.secondary else colors.onSurface,
+                        )
                     }
                 }
             }
@@ -308,31 +364,34 @@ private fun MainEngineSelector(
 internal fun exitIpForDisplay(isRunning: Boolean, candidate: String?): String =
     if (isRunning) candidate?.trim()?.takeIf(Utils::isPureIpAddress).orEmpty() else ""
 
+internal fun fireVpnConnectionLabel(state: String): String = when (state) {
+    FireVpnVpnService.STATE_CONNECTED -> "Connected"
+    FireVpnVpnService.STATE_CONNECTING,
+    FireVpnVpnService.STATE_STARTING -> "Connecting…"
+    FireVpnVpnService.STATE_STOPPING -> "Disconnecting…"
+    FireVpnVpnService.STATE_READY -> "Ready"
+    FireVpnVpnService.STATE_ERROR -> "Needs attention"
+    else -> "Not connected"
+}
+
 internal fun mainConnectionStatusText(
     xrayRunning: Boolean,
     fireVpnState: String,
     selectedEngine: MainConnectionEngine,
     xrayStatus: String,
 ): String = when {
+    fireVpnState == FireVpnVpnService.STATE_STOPPING -> "FireVPN is disconnecting…"
+    fireVpnState == FireVpnVpnService.STATE_CONNECTING || fireVpnState == FireVpnVpnService.STATE_STARTING ->
+        "FireVPN is connecting…"
+    fireVpnState == FireVpnVpnService.STATE_CONNECTED && selectedEngine == MainConnectionEngine.XRAY ->
+        "FireVPN is active; tap to switch to Xray."
+    fireVpnState == FireVpnVpnService.STATE_CONNECTED -> "FireVPN is connected."
     xrayRunning && selectedEngine == MainConnectionEngine.FIREVPN -> "Xray is active; tap to switch to FireVPN."
     xrayRunning -> xrayStatus
-    fireVpnState == "stopping" -> "FireVPN is disconnecting…"
-    fireVpnState == "connecting" || fireVpnState == "starting" -> "FireVPN is connecting…"
-    fireVpnState == "connected" && selectedEngine == MainConnectionEngine.XRAY -> "FireVPN is active; tap to switch to Xray."
-    fireVpnState == "connected" -> "FireVPN is connected."
-    fireVpnState == "ready" -> "FireVPN is ready to connect."
-    fireVpnState == "error" -> "FireVPN needs attention. Open its tab for details."
+    fireVpnState == FireVpnVpnService.STATE_READY -> "FireVPN is ready to connect."
+    fireVpnState == FireVpnVpnService.STATE_ERROR -> "FireVPN needs attention. Open its tab for details."
     selectedEngine == MainConnectionEngine.XRAY -> xrayStatus
     else -> "FireVPN is not connected."
-}
-
-/** Regional-indicator flag emoji for a two-letter country code, or an empty string. */
-private fun countryFlag(code: String?): String {
-    val c = code?.trim()?.uppercase().orEmpty()
-    if (c.length != 2 || !c.all { it in 'A'..'Z' }) return ""
-    val sb = StringBuilder()
-    c.forEach { sb.appendCodePoint(0x1F1E6 + (it - 'A')) }
-    return sb.toString()
 }
 
 /** Small "Pro" pill with a crown, like the reference design. */

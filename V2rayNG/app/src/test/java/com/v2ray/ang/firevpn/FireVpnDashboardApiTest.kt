@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.json.JSONObject
 
 class FireVpnDashboardApiTest {
     @Test
@@ -32,6 +33,47 @@ class FireVpnDashboardApiTest {
         assertEquals(FireVpnSelectionMode.RECOMMENDED, fireVpnSelectionMode(""))
         assertEquals(FireVpnSelectionMode.FASTEST, fireVpnSelectionMode("fastest"))
         assertEquals(FireVpnSelectionMode.MANUAL, fireVpnSelectionMode("US"))
+    }
+
+    @Test
+    fun exitInfoUsesTheActualCountryAndAddressesFromConnectedStatus() {
+        val exit = parseFireVpnExitInfo(
+            JSONObject("""{"exit":{"ipv4":"203.0.113.25","ipv6":"2001:db8::25","country_code":"us","country_name":"United States"}}"""),
+        )
+
+        assertEquals("203.0.113.25", exit.ipv4)
+        assertEquals("2001:db8::25", exit.ipv6)
+        assertEquals("US", exit.countryCode)
+        assertEquals("United States", exit.countryName)
+        assertEquals("🇺🇸", fireVpnCountryFlag(exit.countryCode))
+        assertEquals("", fireVpnCountryFlag("unknown"))
+
+        val noCurrentExit = parseFireVpnExitInfo(
+            JSONObject("""{"last_test":{"ok":true,"exit_ipv4":"192.0.2.44","exit_ipv6":"2001:db8::44"}}"""),
+        )
+        assertEquals("", noCurrentExit.ipv4)
+        assertEquals("", noCurrentExit.ipv6)
+    }
+
+    @Test
+    fun streamedPingEventsAndResultsAreParsedAndRankedByMeasuredLatency() {
+        assertEquals(
+            FireVpnPingEvent.Started(listOf("US", "DE")),
+            parseFireVpnPingEvent("""{"type":"start","codes":["US","DE"]}"""),
+        )
+        assertEquals(
+            FireVpnPingEvent.Location("DE", 42, ""),
+            parseFireVpnPingEvent("""{"type":"location","location":{"code":"DE","ping_ms":42}}"""),
+        )
+        val locations = sortFireVpnLocationsByLatency(
+            listOf(
+                FireVpnLocation("US", "United States", "", false, 80, ""),
+                FireVpnLocation("DE", "Germany", "", false, 42, ""),
+                FireVpnLocation("JP", "Japan", "", false, 0, ""),
+            ),
+        )
+
+        assertEquals(listOf("DE", "US", "JP"), locations.map(FireVpnLocation::code))
     }
 
     @Test
