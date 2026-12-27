@@ -5,3 +5,9 @@ internal fun fireVpnActionStopsService(action: String?): Boolean =
 
 internal fun fireVpnNotificationShouldBeVisible(state: String): Boolean =
     state != FireVpnVpnService.STATE_STOPPED
+
+internal fun fireVpnStopCanFinalize(commandStartId: Int, latestStartId: Int): Boolean =
+    commandStartId == latestStartId
+
+internal fun fireVpnShutdownCanReleaseEngineLock(engineStopped: Boolean, cleanupComplete: Boolean): Boolean =
+    engineStopped && cleanupComplete

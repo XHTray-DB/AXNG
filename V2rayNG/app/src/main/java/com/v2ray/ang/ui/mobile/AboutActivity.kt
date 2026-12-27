@@ -41,6 +41,10 @@ class AboutActivity : BaseComponentActivity() {
 
     private val viewModel: AboutViewModel by viewModels()
 
+    companion object {
+        const val EXTRA_OPEN_SOURCE_LICENSES = "com.v2ray.ang.extra.OPEN_SOURCE_LICENSES"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
     }
@@ -50,6 +54,7 @@ class AboutActivity : BaseComponentActivity() {
         AboutScreen(
             viewModel = viewModel,
             onBackClick = { finish() },
+            openSourceLicensesInitially = intent.getBooleanExtra(EXTRA_OPEN_SOURCE_LICENSES, false),
             onTranslatorsClick = {
                 startActivity(Intent(this, TranslatorsActivity::class.java))
             }
@@ -61,10 +66,11 @@ class AboutActivity : BaseComponentActivity() {
 fun AboutScreen(
     viewModel: AboutViewModel,
     onBackClick: () -> Unit,
-    onTranslatorsClick: () -> Unit
+    onTranslatorsClick: () -> Unit,
+    openSourceLicensesInitially: Boolean = false,
 ) {
     val context = LocalContext.current
-    var showOssDialog by remember { mutableStateOf(false) }
+    var showOssDialog by remember(openSourceLicensesInitially) { mutableStateOf(openSourceLicensesInitially) }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),

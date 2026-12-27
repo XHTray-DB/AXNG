@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.firevpn.FireVpnDashboardApi
 import com.v2ray.ang.firevpn.FireVpnExitInfo
 import com.v2ray.ang.firevpn.FireVpnVpnService
@@ -82,7 +83,7 @@ fun MainScreen(
     }
     var fireVpnExitInfo by remember(context) { mutableStateOf<FireVpnExitInfo?>(null) }
     var selectedEngine by rememberSaveable {
-        mutableStateOf(mainConnectionEngineFromPreference(MmkvManager.decodeSettingsString(PREF_CONNECTION_ENGINE)))
+        mutableStateOf(mainConnectionEngineFromPreference(MmkvManager.decodeSettingsString(AppConfig.PREF_CONNECTION_ENGINE)))
     }
     var fireVpnConnectRequested by remember { mutableStateOf(false) }
     var showWelcome by remember {
@@ -355,7 +356,7 @@ fun MainScreen(
                         selectedEngine = selectedEngine,
                         onSelectEngine = { engine ->
                             selectedEngine = engine
-                            MmkvManager.encodeSettings(PREF_CONNECTION_ENGINE, engine.preferenceValue)
+                            MmkvManager.encodeSettings(AppConfig.PREF_CONNECTION_ENGINE, engine.preferenceValue)
                         },
                         onToggle = {
                             if (selectedEngine == MainConnectionEngine.FIREVPN &&
@@ -415,5 +416,3 @@ fun MainScreen(
     }
     }
 }
-
-private const val PREF_CONNECTION_ENGINE = "pref_axng_connection_engine"

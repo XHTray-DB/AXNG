@@ -15,7 +15,10 @@ import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.handler.AppLocaleManager
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.helper.MessageHelper
+import com.v2ray.ang.ui.mobile.main.component.MainConnectionEngine
+import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineFromPreference
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import java.lang.ref.SoftReference
@@ -49,11 +52,7 @@ class QSTileService : TileService() {
         val isActive = fireVpnQuickTileIsActive(fireVpnState, xrayRunning)
         qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.ic_stat_name)
         qsTile?.state = if (isActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        qsTile?.label = when {
-            fireVpnState != FireVpnVpnService.STATE_STOPPED -> "FireVPN"
-            xrayRunning -> CoreServiceManager.getRunningServerName()
-            else -> getString(R.string.app_name)
-        }
+        qsTile?.label = getString(R.string.app_name)
         qsTile?.updateTile()
     }
 
@@ -94,7 +93,10 @@ class QSTileService : TileService() {
      */
     override fun onClick() {
         super.onClick()
-        when (fireVpnQuickTileAction(fireVpnState, xrayRunning)) {
+        val fireVpnSelected = mainConnectionEngineFromPreference(
+            MmkvManager.decodeSettingsString(AppConfig.PREF_CONNECTION_ENGINE),
+        ) == MainConnectionEngine.FIREVPN
+        when (fireVpnQuickTileAction(fireVpnState, xrayRunning, fireVpnSelected)) {
             FireVpnQuickTileAction.STOP_FIREVPN -> sendFireVpnAction(FireVpnVpnService.ACTION_STOP)
             FireVpnQuickTileAction.CONNECT_FIREVPN -> sendFireVpnAction(FireVpnVpnService.ACTION_CONNECT)
             FireVpnQuickTileAction.STOP_XRAY -> LauncherManager.stopService(this)

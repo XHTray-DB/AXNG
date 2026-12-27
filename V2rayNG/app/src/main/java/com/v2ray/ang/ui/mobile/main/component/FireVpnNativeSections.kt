@@ -552,7 +552,7 @@ internal fun FireVpnUsageSection(address: String, onBack: () -> Unit) {
 }
 
 @Composable
-internal fun FireVpnHelpSection(onBack: () -> Unit) {
+internal fun FireVpnHelpSection(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FireVpnNativeHeader("Help & About", onBack)
         FireVpnNativeCard {
@@ -571,6 +571,9 @@ internal fun FireVpnHelpSection(onBack: () -> Unit) {
         FireVpnNativeCard {
             Text("Open-source notices", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
             Text("AXNG includes third-party open-source components. Required license terms and attributions are available in Open Source Licenses.")
+            OutlinedButton(onClick = onOpenLicenses, modifier = Modifier.fillMaxWidth()) {
+                Text("View licenses and attributions")
+            }
         }
     }
 }

@@ -15,12 +15,18 @@ internal fun fireVpnQuickTileIsActive(fireVpnState: String, xrayRunning: Boolean
         fireVpnState == FireVpnVpnService.STATE_CONNECTING ||
         fireVpnState == FireVpnVpnService.STATE_STOPPING
 
-internal fun fireVpnQuickTileAction(fireVpnState: String, xrayRunning: Boolean): FireVpnQuickTileAction = when {
+internal fun fireVpnQuickTileAction(
+    fireVpnState: String,
+    xrayRunning: Boolean,
+    fireVpnSelected: Boolean,
+): FireVpnQuickTileAction = when {
     fireVpnState == FireVpnVpnService.STATE_CONNECTED -> FireVpnQuickTileAction.STOP_FIREVPN
     fireVpnState == FireVpnVpnService.STATE_CONNECTING ||
         fireVpnState == FireVpnVpnService.STATE_STARTING ||
         fireVpnState == FireVpnVpnService.STATE_STOPPING -> FireVpnQuickTileAction.NONE
     xrayRunning -> FireVpnQuickTileAction.STOP_XRAY
-    fireVpnState != FireVpnVpnService.STATE_STOPPED -> FireVpnQuickTileAction.CONNECT_FIREVPN
+    fireVpnState != FireVpnVpnService.STATE_STOPPED && fireVpnSelected -> FireVpnQuickTileAction.CONNECT_FIREVPN
+    fireVpnState != FireVpnVpnService.STATE_STOPPED -> FireVpnQuickTileAction.STOP_FIREVPN
+    fireVpnSelected -> FireVpnQuickTileAction.CONNECT_FIREVPN
     else -> FireVpnQuickTileAction.START_XRAY
 }

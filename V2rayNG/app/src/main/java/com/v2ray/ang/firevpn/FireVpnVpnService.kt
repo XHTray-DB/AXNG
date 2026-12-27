@@ -39,7 +39,11 @@ class FireVpnVpnService : VpnService() {
     private val operationLock = Mutex()
     private var tunnelConnected = false
     private var coreStarted = false
+    private var latestStartId = 0
+    private val networkCallbackLock = Any()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkCallbackActive = false
+    private var underlyingNetworksNeedClearing = false
     private var activeNetwork: Network? = null
 
     override fun onCreate() {
@@ -48,12 +52,22 @@ class FireVpnVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         startInForeground()
         when {
             fireVpnActionStopsService(intent?.action) -> serviceScope.launch {
                 sendState(STATE_STOPPING)
                 operationLock.withLock {
-                    stopCompletely()
+                    val result = runCatching { stopCompletely() }
+                    val error = result.exceptionOrNull()
+                    if (error != null) {
+                        Log.e(TAG, "FireVPN shutdown was not confirmed", error)
+                        if (fireVpnStopCanFinalize(startId, latestStartId)) {
+                            sendState(STATE_ERROR, dashboardAddress(), error.message ?: error.javaClass.simpleName)
+                        }
+                        return@withLock
+                    }
+                    if (!fireVpnStopCanFinalize(startId, latestStartId)) return@withLock
                     sendState(STATE_STOPPED)
                     sendBroadcast(Intent(ACTION_STOPPED).setPackage(packageName))
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -67,8 +81,15 @@ class FireVpnVpnService : VpnService() {
                         runCatching { connectTunnel() }
                             .onFailure { error ->
                                 Log.e(TAG, "FireVPN could not connect", error)
-                                disconnectTunnel()
-                                sendState(STATE_ERROR, dashboardAddress(), error.message ?: error.javaClass.simpleName)
+                                val cleanupError = runCatching { disconnectTunnel() }.exceptionOrNull()
+                                if (cleanupError != null) {
+                                    Log.e(TAG, "FireVPN tunnel cleanup after connection failure was incomplete", cleanupError)
+                                }
+                                sendState(
+                                    STATE_ERROR,
+                                    dashboardAddress(),
+                                    cleanupError?.message ?: error.message ?: error.javaClass.simpleName,
+                                )
                             }
                     }
                 }
@@ -181,54 +202,138 @@ class FireVpnVpnService : VpnService() {
     }
 
     private fun watchNetwork() {
-        if (networkCallback != null) return
+        if (synchronized(networkCallbackLock) { networkCallbackActive && networkCallback != null }) return
+        if (!stopWatchingNetwork()) throw IllegalStateException("Previous FireVPN network callback could not be cleared")
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                val caps = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network)
-                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
-                activeNetwork = network
-                setUnderlyingNetworks(arrayOf(network))
-                Libv2ray.firevpnNetworkChanged(true)
+                synchronized(networkCallbackLock) {
+                    if (networkCallback !== this || !networkCallbackActive) return
+                    val caps = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network)
+                    if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
+                    if (!setUnderlyingNetworks(arrayOf(network))) {
+                        Log.w(TAG, "FireVPN underlying network update was rejected")
+                        return
+                    }
+                    activeNetwork = network
+                    underlyingNetworksNeedClearing = true
+                    Libv2ray.firevpnNetworkChanged(true)
+                }
             }
 
             override fun onLost(network: Network) {
-                if (network != activeNetwork) return
-                activeNetwork = null
-                setUnderlyingNetworks(null)
-                Libv2ray.firevpnNetworkChanged(false)
+                synchronized(networkCallbackLock) {
+                    if (networkCallback !== this || !networkCallbackActive) return
+                    if (network != activeNetwork) return
+                    activeNetwork = null
+                    val clearResult = runCatching { setUnderlyingNetworks(null) }
+                    if (clearResult.getOrDefault(false)) {
+                        underlyingNetworksNeedClearing = false
+                    } else {
+                        Log.w(TAG, "FireVPN underlying network could not be cleared after it was lost", clearResult.exceptionOrNull())
+                    }
+                    Libv2ray.firevpnNetworkChanged(false)
+                }
             }
         }
-        try {
-            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+        var registrationError: Exception? = null
+        synchronized(networkCallbackLock) {
             networkCallback = callback
-        } catch (error: Exception) {
-            Log.w(TAG, "FireVPN network callback could not be registered", error)
+            networkCallbackActive = true
+            try {
+                getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+            } catch (error: Exception) {
+                networkCallbackActive = false
+                registrationError = error
+            }
+        }
+        registrationError?.let { error ->
+            val cleanupComplete = stopWatchingNetwork()
+            val detail = if (cleanupComplete) {
+                "FireVPN could not monitor network changes"
+            } else {
+                "FireVPN could not monitor network changes and callback cleanup was incomplete"
+            }
+            throw IllegalStateException(detail, error)
         }
     }
 
-    private fun stopWatchingNetwork() {
-        val callback = networkCallback ?: return
-        networkCallback = null
-        activeNetwork = null
-        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback) }
-        runCatching { setUnderlyingNetworks(null) }
+    private fun stopWatchingNetwork(): Boolean {
+        val callback: ConnectivityManager.NetworkCallback?
+        val clearUnderlyingNetworks: Boolean
+        synchronized(networkCallbackLock) {
+            networkCallbackActive = false
+            activeNetwork = null
+            callback = networkCallback
+            clearUnderlyingNetworks = underlyingNetworksNeedClearing
+        }
+        var cleanupComplete = true
+        if (callback != null) {
+            val unregisterResult = runCatching {
+                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback)
+            }
+            val unregisterError = unregisterResult.exceptionOrNull()
+            if (unregisterError == null || unregisterError is IllegalArgumentException) {
+                synchronized(networkCallbackLock) {
+                    if (networkCallback === callback) networkCallback = null
+                }
+            } else {
+                cleanupComplete = false
+                Log.w(TAG, "FireVPN network callback could not be unregistered", unregisterError)
+            }
+        }
+        if (clearUnderlyingNetworks) {
+            val clearResult = runCatching { setUnderlyingNetworks(null) }
+            if (clearResult.getOrDefault(false)) {
+                synchronized(networkCallbackLock) { underlyingNetworksNeedClearing = false }
+            } else {
+                val error = clearResult.exceptionOrNull() ?: IllegalStateException("Android rejected the FireVPN underlying-network clear")
+                cleanupComplete = false
+                Log.w(TAG, "FireVPN underlying network could not be cleared", error)
+            }
+        }
+        synchronized(networkCallbackLock) {
+            if (networkCallback != null || underlyingNetworksNeedClearing) cleanupComplete = false
+        }
+        return cleanupComplete
     }
 
     private suspend fun disconnectTunnel() {
-        stopWatchingNetwork()
-        FireVpnTun2Socks.stop()
+        val failures = mutableListOf<Throwable>()
+        if (!stopWatchingNetwork()) failures += IllegalStateException("FireVPN network callback cleanup was incomplete")
+        runCatching { FireVpnTun2Socks.stop() }.onFailure { failures += it }
         withContext(Dispatchers.IO) {
-            Libv2ray.stopFirevpnTun()
-            if (Libv2ray.firevpnRunning()) Libv2ray.setFirevpnOn(false)
+            runCatching { Libv2ray.stopFirevpnTun() }.onFailure { failures += it }
+            runCatching {
+                if (Libv2ray.firevpnRunning()) Libv2ray.setFirevpnOn(false)
+            }.onFailure { failures += it }
         }
         tunnelConnected = false
+        if (failures.isNotEmpty()) {
+            throw IllegalStateException("FireVPN tunnel cleanup was not confirmed", failures.first())
+        }
     }
 
     private suspend fun stopCompletely() {
-        disconnectTunnel()
-        withContext(Dispatchers.IO) {
-            if (Libv2ray.firevpnRunning()) Libv2ray.stopFirevpn()
+        val failures = mutableListOf<Throwable>()
+        if (!stopWatchingNetwork()) failures += IllegalStateException("FireVPN network callback cleanup was incomplete")
+        runCatching { FireVpnTun2Socks.stop() }.onFailure { failures += it }
+        val engineStopped = withContext(Dispatchers.IO) {
+            runCatching { Libv2ray.stopFirevpnTun() }.onFailure { failures += it }
+            runCatching {
+                if (Libv2ray.firevpnRunning()) Libv2ray.setFirevpnOn(false)
+            }.onFailure { failures += it }
+            runCatching {
+                if (Libv2ray.firevpnRunning()) Libv2ray.stopFirevpn()
+            }.onFailure { failures += it }
+            runCatching { !Libv2ray.firevpnRunning() }
+                .onFailure { failures += it }
+                .getOrDefault(false)
         }
+        if (!fireVpnShutdownCanReleaseEngineLock(engineStopped, failures.isEmpty())) {
+            coreStarted = !engineStopped
+            throw IllegalStateException("FireVPN shutdown could not be confirmed", failures.firstOrNull())
+        }
+        tunnelConnected = false
         coreStarted = false
         VpnEngineLock.release(VpnEngineLock.OWNER_FIREVPN)
     }
@@ -327,9 +432,19 @@ class FireVpnVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        val revokeStartId = latestStartId
         serviceScope.launch {
             operationLock.withLock {
-                stopCompletely()
+                val result = runCatching { stopCompletely() }
+                val error = result.exceptionOrNull()
+                if (error != null) {
+                    Log.e(TAG, "FireVPN shutdown after VPN revocation was not confirmed", error)
+                    if (fireVpnStopCanFinalize(revokeStartId, latestStartId)) {
+                        sendState(STATE_ERROR, dashboardAddress(), error.message ?: error.javaClass.simpleName)
+                    }
+                    return@withLock
+                }
+                if (!fireVpnStopCanFinalize(revokeStartId, latestStartId)) return@withLock
                 sendState(STATE_STOPPED, error = "Android revoked the VPN because another VPN took over")
                 sendBroadcast(Intent(ACTION_STOPPED).setPackage(packageName))
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -339,8 +454,8 @@ class FireVpnVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        stopWatchingNetwork()
-        var shutdownComplete = true
+        var shutdownComplete = stopWatchingNetwork()
+        if (!shutdownComplete) Log.e(TAG, "FireVPN network callback cleanup was incomplete during service destruction")
         runCatching { FireVpnTun2Socks.stop() }.onFailure {
             shutdownComplete = false
             Log.e(TAG, "FireVPN tunnel did not stop during service destruction", it)
@@ -349,19 +464,35 @@ class FireVpnVpnService : VpnService() {
             shutdownComplete = false
             Log.e(TAG, "FireVPN TUN listener did not stop during service destruction", it)
         }
-        if (coreStarted || runCatching { Libv2ray.firevpnRunning() }.getOrDefault(false)) {
+        val wasRunning = runCatching { Libv2ray.firevpnRunning() }
+            .onFailure {
+                shutdownComplete = false
+                Log.e(TAG, "FireVPN core state could not be checked during service destruction", it)
+            }
+            .getOrDefault(true)
+        if (coreStarted || wasRunning) {
+            runCatching { Libv2ray.setFirevpnOn(false) }.onFailure {
+                shutdownComplete = false
+                Log.e(TAG, "FireVPN could not be turned off during service destruction", it)
+            }
             runCatching { Libv2ray.stopFirevpn() }.onFailure {
                 shutdownComplete = false
                 Log.e(TAG, "FireVPN core did not stop during service destruction", it)
             }
         }
-        val coreStillRunning = runCatching { Libv2ray.firevpnRunning() }.getOrDefault(true)
-        if (shutdownComplete && !coreStillRunning) {
+        val engineStopped = runCatching { !Libv2ray.firevpnRunning() }
+            .onFailure {
+                shutdownComplete = false
+                Log.e(TAG, "FireVPN core shutdown could not be verified", it)
+            }
+            .getOrDefault(false)
+        if (fireVpnShutdownCanReleaseEngineLock(engineStopped, shutdownComplete)) {
             VpnEngineLock.release(VpnEngineLock.OWNER_FIREVPN)
+            persistState(STATE_STOPPED)
         } else {
             Log.e(TAG, "Keeping the FireVPN engine lock because shutdown was not confirmed")
+            persistState(STATE_ERROR, dashboardAddress())
         }
-        persistState(STATE_STOPPED)
         serviceScope.cancel()
         super.onDestroy()
     }
