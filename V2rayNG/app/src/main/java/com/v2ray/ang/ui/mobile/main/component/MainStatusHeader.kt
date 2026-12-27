@@ -31,7 +31,7 @@ fun MainStatusHeader(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
-    val stateColor = if (isRunning) colors.tertiary else colors.outline
+    val stateColor = if (isRunning) colors.secondary else colors.error
     val shape = RoundedCornerShape(22.dp)
 
     Row(
@@ -70,7 +70,7 @@ fun MainStatusHeader(
                     if (isRunning) R.string.connection_connected_tv else R.string.connection_not_connected
                 ),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = if (isRunning) colors.tertiary else colors.onSurface
+                color = if (isRunning) colors.secondary else colors.error
             )
         }
     }

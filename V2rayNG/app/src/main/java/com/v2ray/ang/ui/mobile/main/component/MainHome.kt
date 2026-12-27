@@ -288,7 +288,13 @@ internal fun MainHome(
                         Text(
                             text = fireVpnConnectionLabel(fireVpnState),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) colors.secondary else colors.onSurface,
+                            color = when (fireVpnState) {
+                                FireVpnVpnService.STATE_CONNECTED -> colors.secondary
+                                FireVpnVpnService.STATE_STARTING,
+                                FireVpnVpnService.STATE_CONNECTING,
+                                FireVpnVpnService.STATE_STOPPING -> colors.primary
+                                else -> colors.error
+                            },
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {

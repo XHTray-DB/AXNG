@@ -891,7 +891,7 @@ private fun FireVpnStatusBadge(state: String, isLoading: Boolean) {
     val colors = MaterialTheme.colorScheme
     val active = state == FireVpnVpnService.STATE_CONNECTED
     val pending = state == FireVpnVpnService.STATE_CONNECTING || state == FireVpnVpnService.STATE_STARTING
-    val accent = if (active) colors.secondary else if (pending) colors.tertiary else colors.onSurfaceVariant
+    val accent = if (active) colors.secondary else if (pending) colors.tertiary else colors.error
     Surface(color = accent.copy(alpha = 0.14f), shape = CircleShape) {
         Row(
             Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

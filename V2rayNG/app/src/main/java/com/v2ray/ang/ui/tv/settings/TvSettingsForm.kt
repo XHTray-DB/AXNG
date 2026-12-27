@@ -1,6 +1,5 @@
 package com.v2ray.ang.ui.tv.settings
 
-import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,7 +86,6 @@ internal fun TvSettingsRows.TvSettingsForm(
             MmkvManager.decodeSettingsString(AppConfig.PREF_LANGUAGE, "auto") ?: "auto"
         )
     }
-    var uiModeNight by rememberMmkvString(AppConfig.PREF_UI_MODE_NIGHT, "0")
     var dynamicColor by rememberMmkvBool(AppConfig.PREF_DYNAMIC_COLOR, false)
 
     var ipv6Enabled by rememberMmkvBool(AppConfig.PREF_IPV6_ENABLED, false)
@@ -114,7 +112,7 @@ internal fun TvSettingsRows.TvSettingsForm(
     val effectiveLocalProxy = enableLocalProxy || localProxyForced
     val muxXudpConcurrencyInt = muxXudpConcurrency.toIntOrNull() ?: AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY.toInt()
 
-    val dynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val dynamicColorSupported = false
     LaunchedEffect(dynamicColorSupported) {
         if (!dynamicColorSupported && dynamicColor) {
             dynamicColor = false
@@ -124,8 +122,6 @@ internal fun TvSettingsRows.TvSettingsForm(
 
     val languageEntries = Language.languageEntries
     val languageValues = Language.languageValues
-    val uiModeNightEntries = stringArrayResource(R.array.ui_mode_night).toList()
-    val uiModeNightValues = stringArrayResource(R.array.ui_mode_night_value).toList()
     val bypassLanEntries = stringArrayResource(R.array.vpn_bypass_lan).toList()
     val bypassLanValues = stringArrayResource(R.array.vpn_bypass_lan_value).toList()
     val interfaceAddrEntries = stringArrayResource(R.array.vpn_interface_address).toList()
@@ -193,16 +189,6 @@ internal fun TvSettingsRows.TvSettingsForm(
             onSelected = {
                 language = it
                 AppLocaleManager.setApplicationLanguage(it)
-            }
-        )
-        ListRow(
-            titleRes = R.string.title_pref_ui_mode_night,
-            entries = uiModeNightEntries,
-            values = uiModeNightValues,
-            selectedValue = uiModeNight,
-            onSelected = {
-                uiModeNight = it
-                ThemeManager.setThemeMode(it)
             }
         )
     }

@@ -502,7 +502,7 @@ internal fun FireVpnNetworkDiagnosticsSection(
             if (relayTesting) CircularProgressIndicator()
         }
         relayTest?.let { result ->
-            Text("${if (result.ok) "Relay reachable" else "Relay needs attention"} · ${result.totalMillis} ms", color = if (result.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            Text("${if (result.ok) "Relay reachable" else "Relay needs attention"} · ${result.totalMillis} ms", color = if (result.ok) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error)
             if (result.host.isNotBlank()) Text("${redactFireVpnLogMessage(result.host)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             result.steps.forEach { step ->
                 Text(
@@ -591,7 +591,7 @@ internal fun FireVpnNetworkDiagnosticsSection(
             Text(
                 "${if (result.ok) "Proxy reachable" else "Proxy test failed"} · ${result.elapsedMillis} ms" +
                     result.country.takeIf(String::isNotBlank)?.let { " · ${redactFireVpnLogMessage(it)}" }.orEmpty(),
-                color = if (result.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                color = if (result.ok) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
             )
             if (result.stage.isNotBlank()) Text("Stage: ${redactFireVpnLogMessage(result.stage)}", style = MaterialTheme.typography.bodySmall)
             if (result.kinds.isNotEmpty()) Text("Supported types: ${result.kinds.joinToString()}", style = MaterialTheme.typography.bodySmall)
@@ -702,7 +702,7 @@ internal fun FireVpnWarpDiagnosticsSection(address: String, available: Boolean, 
                 "${if (result.ok) "WARP test passed" else "WARP test failed"} · ${result.elapsedMillis} ms" +
                     result.coloCity.takeIf(String::isNotBlank)?.let { " · ${redactFireVpnLogMessage(it)}" }.orEmpty() +
                     result.country.takeIf(String::isNotBlank)?.let { " · ${redactFireVpnLogMessage(it)}" }.orEmpty(),
-                color = if (result.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                color = if (result.ok) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
             )
             if (result.error.isNotBlank()) Text(redactFireVpnLogMessage(result.error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
