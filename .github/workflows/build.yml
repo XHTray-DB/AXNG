@@ -61,7 +61,7 @@ jobs:
         elif [[ "$SIGN_WITH_RELEASE_KEY" == "true" ]]; then
           [[ "$GITHUB_REF" == "refs/heads/task/firevpn-integration" ]] || { echo 'Build-only release signing is restricted to task/firevpn-integration'; exit 1; }
           [[ "$RELEASE_TAG" == "v2.4.9" ]] || { echo 'Build-only signing is pinned to v2.4.9'; exit 1; }
-          [[ "$SOURCE_COMMIT" == "d09d3ea0c9e926af71de4a33c8eafe2392528bb8" ]] || { echo 'Build-only signing is pinned to the FireVPN in-app sign-in fix'; exit 1; }
+          [[ "$SOURCE_COMMIT" == "07f1c5026ff223dc6709ddad9b084f88a50794de" ]] || { echo 'Build-only signing is pinned to the reviewed FireVPN Accounts/Home source'; exit 1; }
         fi
 
     - name: Guard against FireVPN dashboard DOM regression
@@ -269,7 +269,7 @@ jobs:
         java-version: '21'
 
     - name: Check Android signing secret presence only
-      if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'd09d3ea0c9e926af71de4a33c8eafe2392528bb8' && github.ref == 'refs/heads/task/firevpn-integration') || (inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration')) }}
+      if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == '07f1c5026ff223dc6709ddad9b084f88a50794de' && github.ref == 'refs/heads/task/firevpn-integration') || (inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration')) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -329,7 +329,7 @@ jobs:
         fi
 
     - name: Sign build-only APKs with the original release key
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'd09d3ea0c9e926af71de4a33c8eafe2392528bb8' && github.ref == 'refs/heads/task/firevpn-integration' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == '07f1c5026ff223dc6709ddad9b084f88a50794de' && github.ref == 'refs/heads/task/firevpn-integration' }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
