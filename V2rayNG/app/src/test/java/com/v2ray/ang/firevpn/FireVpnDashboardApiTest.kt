@@ -78,6 +78,33 @@ class FireVpnDashboardApiTest {
     }
 
     @Test
+    fun homeStatusParsesLiveTrafficRatesAndHttpsLatencyFromOneStatusPayload() {
+        val home = parseFireVpnHomeStatus(
+            JSONObject(
+                """{"traffic":{"up_rate":1536,"down_rate":4096},"exit":{"ipv4":"203.0.113.25","ipv6":"2001:db8::25","country_code":"us","country_name":"United States"},"last_test":{"ok":true,"http_status":204,"tunnel_ms":210,"tls_ms":180,"response_ms":344,"total_ms":734}}""",
+            ),
+        )
+
+        assertEquals(1536L, home.uploadRateBytesPerSecond)
+        assertEquals(4096L, home.downloadRateBytesPerSecond)
+        assertEquals("203.0.113.25", home.exitInfo.ipv4)
+        assertEquals("US", home.exitInfo.countryCode)
+        assertEquals(true, home.lastConnectionTest?.ok)
+        assertEquals(734L, home.lastConnectionTest?.totalMs)
+    }
+
+    @Test
+    fun missingOrInvalidHomeTrafficRatesStayAtZeroInsteadOfInventingValues() {
+        val missing = parseFireVpnHomeStatus(JSONObject())
+        assertEquals(0L, missing.uploadRateBytesPerSecond)
+        assertEquals(0L, missing.downloadRateBytesPerSecond)
+
+        val invalid = parseFireVpnHomeStatus(JSONObject("""{"traffic":{"up_rate":-10,"down_rate":-20}}"""))
+        assertEquals(0L, invalid.uploadRateBytesPerSecond)
+        assertEquals(0L, invalid.downloadRateBytesPerSecond)
+    }
+
+    @Test
     fun streamedPingEventsAndResultsAreParsedAndRankedByMeasuredLatency() {
         assertEquals(
             FireVpnPingEvent.Started(listOf("US", "DE")),

@@ -37,7 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
-import com.v2ray.ang.firevpn.FireVpnExitInfo
+import com.v2ray.ang.firevpn.FireVpnHomeStatus
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.firevpn.fireVpnCountryFlag
 import com.v2ray.ang.handler.MmkvManager
@@ -60,7 +60,9 @@ internal fun MainHome(
     downBytesPerSec: Long,
     bottomInset: Dp,
     fireVpnState: String,
-    fireVpnExitInfo: FireVpnExitInfo?,
+    fireVpnHomeStatus: FireVpnHomeStatus?,
+    fireVpnTestRunning: Boolean,
+    fireVpnTestFailed: Boolean,
     selectedEngine: MainConnectionEngine,
     onSelectEngine: (MainConnectionEngine) -> Unit,
     onToggle: () -> Unit,
@@ -94,6 +96,13 @@ internal fun MainHome(
     }
     val displayEngine = activeEngine ?: selectedEngine
     val xrayActive = activeEngine == MainConnectionEngine.XRAY
+    val speedRates = mainHomeSpeedRates(
+        activeEngine = activeEngine,
+        xrayUploadBytesPerSec = upBytesPerSec,
+        xrayDownloadBytesPerSec = downBytesPerSec,
+        fireVpnUploadBytesPerSec = fireVpnHomeStatus?.uploadRateBytesPerSecond ?: 0L,
+        fireVpnDownloadBytesPerSec = fireVpnHomeStatus?.downloadRateBytesPerSecond ?: 0L,
+    )
     // Xray exit data is fetched only while Xray owns the tunnel.
     var exitInfo by remember { mutableStateOf<SpeedtestManager.RemoteEndpointInfo?>(null) }
     LaunchedEffect(xrayActive, selectedGuid) {
@@ -108,22 +117,22 @@ internal fun MainHome(
         }
     }
     val flag = if (displayEngine == MainConnectionEngine.FIREVPN) {
-        fireVpnCountryFlag(fireVpnExitInfo?.countryCode)
+        fireVpnCountryFlag(fireVpnHomeStatus?.exitInfo?.countryCode)
     } else {
         fireVpnCountryFlag(exitInfo?.country)
     }
     val fireVpnIpv4 = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
-        fireVpnExitInfo?.ipv4?.takeIf(Utils::isPureIpAddress).orEmpty()
+        fireVpnHomeStatus?.exitInfo?.ipv4?.takeIf(Utils::isPureIpAddress).orEmpty()
     } else {
         ""
     }
     val fireVpnIpv6 = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
-        fireVpnExitInfo?.ipv6?.takeIf(Utils::isPureIpAddress).orEmpty()
+        fireVpnHomeStatus?.exitInfo?.ipv6?.takeIf(Utils::isPureIpAddress).orEmpty()
     } else {
         ""
     }
     val fireVpnCountryText = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
-        listOf(flag, fireVpnExitInfo?.countryName.orEmpty())
+        listOf(flag, fireVpnHomeStatus?.exitInfo?.countryName.orEmpty())
             .filter(String::isNotBlank)
             .joinToString(" ")
             .ifBlank { "Checking…" }
@@ -166,8 +175,8 @@ internal fun MainHome(
         }
         Spacer(Modifier.height(10.dp))
         MainSpeedCards(
-            upBytesPerSec = if (isRunning) upBytesPerSec else 0L,
-            downBytesPerSec = if (isRunning) downBytesPerSec else 0L
+            upBytesPerSec = speedRates.upBytesPerSec,
+            downBytesPerSec = speedRates.downBytesPerSec
         )
 
         BoxWithConstraints(
@@ -297,9 +306,39 @@ internal fun MainHome(
                             },
                         )
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Server options", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        Text("Recommended · Fastest · Manual", style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
+                    val connectionTest = fireVpnHomeStatus?.lastConnectionTest
+                    val latencyText = when {
+                        fireVpnTestRunning -> "Testing…"
+                        fireVpnTestFailed || connectionTest?.ok == false -> "Failed · tap to retry"
+                        connectionTest?.ok == true -> "${connectionTest.totalMs} ms"
+                        else -> "Tap to test"
+                    }
+                    val latencyColor = when {
+                        fireVpnTestRunning -> colors.primary
+                        fireVpnTestFailed || connectionTest?.ok == false -> colors.error
+                        connectionTest?.ok == true -> colors.secondary
+                        else -> colors.onSurfaceVariant
+                    }
+                    Column(
+                        modifier = Modifier.clickable(
+                            enabled = fireVpnState == FireVpnVpnService.STATE_CONNECTED && !fireVpnTestRunning,
+                            onClick = onTest,
+                        ),
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        Text("Latency · HTTPS", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(
+                            text = latencyText,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = latencyColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "Recommended · Fastest · Manual",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurface,
+                        )
                     }
                 }
                 val addressFallback = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) "Checking…" else "—"

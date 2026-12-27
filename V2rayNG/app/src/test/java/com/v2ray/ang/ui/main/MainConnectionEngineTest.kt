@@ -1,9 +1,11 @@
 package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.ui.mobile.main.component.MainConnectionEngine
+import com.v2ray.ang.ui.mobile.main.component.MainHomeSpeedRates
 import com.v2ray.ang.ui.mobile.main.component.fireVpnConnectionLabel
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineFromPreference
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineIsActive
+import com.v2ray.ang.ui.mobile.main.component.mainHomeSpeedRates
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionStatusText
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -29,6 +31,22 @@ class MainConnectionEngineTest {
         assertFalse(mainConnectionEngineIsActive(MainConnectionEngine.XRAY, xrayRunning = false, fireVpnState = "connected"))
         assertTrue(mainConnectionEngineIsActive(MainConnectionEngine.FIREVPN, xrayRunning = false, fireVpnState = "connected"))
         assertFalse(mainConnectionEngineIsActive(MainConnectionEngine.FIREVPN, xrayRunning = true, fireVpnState = "ready"))
+    }
+
+    @Test
+    fun homeSpeedCardsUseOnlyTheRatesFromTheActiveEngine() {
+        assertEquals(
+            MainHomeSpeedRates(120L, 340L),
+            mainHomeSpeedRates(MainConnectionEngine.XRAY, 120L, 340L, 900L, 800L),
+        )
+        assertEquals(
+            MainHomeSpeedRates(900L, 800L),
+            mainHomeSpeedRates(MainConnectionEngine.FIREVPN, 120L, 340L, 900L, 800L),
+        )
+        assertEquals(
+            MainHomeSpeedRates(0L, 0L),
+            mainHomeSpeedRates(null, 120L, 340L, 900L, 800L),
+        )
     }
 
     @Test

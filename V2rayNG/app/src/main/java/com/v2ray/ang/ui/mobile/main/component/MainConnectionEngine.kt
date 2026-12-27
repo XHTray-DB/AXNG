@@ -21,3 +21,23 @@ internal fun mainConnectionEngineIsActive(
     MainConnectionEngine.FIREVPN -> fireVpnState == "connected" || fireVpnState == "connecting" ||
         fireVpnState == "starting" || fireVpnState == "stopping"
 }
+
+internal data class MainHomeSpeedRates(val upBytesPerSec: Long, val downBytesPerSec: Long)
+
+internal fun mainHomeSpeedRates(
+    activeEngine: MainConnectionEngine?,
+    xrayUploadBytesPerSec: Long,
+    xrayDownloadBytesPerSec: Long,
+    fireVpnUploadBytesPerSec: Long,
+    fireVpnDownloadBytesPerSec: Long,
+): MainHomeSpeedRates = when (activeEngine) {
+    MainConnectionEngine.XRAY -> MainHomeSpeedRates(
+        xrayUploadBytesPerSec.coerceAtLeast(0L),
+        xrayDownloadBytesPerSec.coerceAtLeast(0L),
+    )
+    MainConnectionEngine.FIREVPN -> MainHomeSpeedRates(
+        fireVpnUploadBytesPerSec.coerceAtLeast(0L),
+        fireVpnDownloadBytesPerSec.coerceAtLeast(0L),
+    )
+    null -> MainHomeSpeedRates(0L, 0L)
+}

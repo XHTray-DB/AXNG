@@ -96,6 +96,13 @@ internal data class FireVpnConnectionTest(
     val totalMs: Long,
 )
 
+internal data class FireVpnHomeStatus(
+    val exitInfo: FireVpnExitInfo = FireVpnExitInfo("", "", "", ""),
+    val uploadRateBytesPerSecond: Long = 0L,
+    val downloadRateBytesPerSecond: Long = 0L,
+    val lastConnectionTest: FireVpnConnectionTest? = null,
+)
+
 internal data class FireVpnNativeSettings(
     val transport: String,
     val ipVersion: String,
@@ -360,6 +367,26 @@ internal fun parseFireVpnExitInfo(status: JSONObject): FireVpnExitInfo {
     )
 }
 
+internal fun parseFireVpnConnectionTest(payload: JSONObject): FireVpnConnectionTest = FireVpnConnectionTest(
+    atMillis = parseFireVpnTimestampMillis(payload.optString("at")),
+    ok = payload.optBoolean("ok"),
+    httpStatus = payload.optInt("http_status"),
+    tunnelMs = payload.optLong("tunnel_ms"),
+    tlsMs = payload.optLong("tls_ms"),
+    responseMs = payload.optLong("response_ms"),
+    totalMs = payload.optLong("total_ms"),
+)
+
+internal fun parseFireVpnHomeStatus(status: JSONObject): FireVpnHomeStatus {
+    val traffic = status.optJSONObject("traffic") ?: JSONObject()
+    return FireVpnHomeStatus(
+        exitInfo = parseFireVpnExitInfo(status),
+        uploadRateBytesPerSecond = traffic.optLong("up_rate").coerceAtLeast(0L),
+        downloadRateBytesPerSecond = traffic.optLong("down_rate").coerceAtLeast(0L),
+        lastConnectionTest = status.optJSONObject("last_test")?.let(::parseFireVpnConnectionTest),
+    )
+}
+
 internal fun parseFireVpnLocations(payload: JSONObject): List<FireVpnLocation> {
     val array = payload.optJSONArray("locations") ?: JSONArray()
     return buildList(array.length()) {
@@ -470,7 +497,7 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
             uploadRateBytesPerSecond = traffic.optLong("up_rate"),
             downloadRateBytesPerSecond = traffic.optLong("down_rate"),
             passSecondsUntilRenewal = pass.optLong("seconds_until_expiry"),
-            lastConnectionTest = lastTestJson?.let(::parseConnectionTest),
+            lastConnectionTest = lastTestJson?.let(::parseFireVpnConnectionTest),
             exitIpv4 = exitInfo.ipv4,
             exitIpv6 = exitInfo.ipv6,
             settings = parseNativeSettings(
@@ -485,8 +512,10 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
 
     fun loadExitInfo(): FireVpnExitInfo = parseFireVpnExitInfo(requestJson("GET", "/api/status"))
 
+    fun loadHomeStatus(): FireVpnHomeStatus = parseFireVpnHomeStatus(requestJson("GET", "/api/status"))
+
     fun testConnection(): FireVpnConnectionTest =
-        parseConnectionTest(requestJson("POST", "/api/test", JSONObject()))
+        parseFireVpnConnectionTest(requestJson("POST", "/api/test", JSONObject()))
 
     fun restartProxy() {
         requestJson("POST", "/api/proxy/restart", JSONObject())
@@ -866,16 +895,6 @@ internal class FireVpnDashboardApi(context: Context, private val address: String
             )
         }
     }
-
-    private fun parseConnectionTest(payload: JSONObject): FireVpnConnectionTest = FireVpnConnectionTest(
-        atMillis = parseFireVpnTimestampMillis(payload.optString("at")),
-        ok = payload.optBoolean("ok"),
-        httpStatus = payload.optInt("http_status"),
-        tunnelMs = payload.optLong("tunnel_ms"),
-        tlsMs = payload.optLong("tls_ms"),
-        responseMs = payload.optLong("response_ms"),
-        totalMs = payload.optLong("total_ms"),
-    )
 
     private fun parseSignInState(payload: JSONObject): FireVpnSignInState = FireVpnSignInState(
         id = payload.optString("id"),
