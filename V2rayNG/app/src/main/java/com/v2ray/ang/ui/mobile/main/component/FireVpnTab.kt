@@ -987,8 +987,8 @@ private fun FireVpnAccountsSection(
                         onEnable = { enabled -> onEnable(account.id, enabled) },
                         onRefresh = { onRefresh(account.id) },
                         onRemove = { onRemove(account.id, "Account ${index + 1}") },
-                        onMoveUp = { onMove(index, -1) },
-                        onMoveDown = { onMove(index, 1) },
+                        onMoveUp = { onMove(account.id, -1) },
+                        onMoveDown = { onMove(account.id, 1) },
                     )
                 }
                 OutlinedButton(onClick = onAdd, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
