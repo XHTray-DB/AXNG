@@ -34,36 +34,6 @@ import java.net.Socket
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-private val cdnSni = linkedMapOf(
-    "Cloudflare" to "speed.cloudflare.com",
-    "Akamai" to "www.akamai.com",
-    "Gcore" to "gcore.com",
-    "Fastly" to "www.fastly.com",
-    "CDN77" to "www.cdn77.com",
-    "Bunny" to "bunny.net",
-)
-
-/** Picks random host addresses, weighting each IPv4 range by its size. */
-private fun randomIps(cidrs: List<String>, count: Int): List<String> {
-    val ranges = cidrs.mapNotNull { line ->
-        val parts = line.trim().split('/')
-        val octets = parts[0].split('.').mapNotNull { it.toLongOrNull() }
-        if (octets.size != 4) return@mapNotNull null
-        val bits = parts.getOrNull(1)?.toIntOrNull() ?: 32
-        val size = 1L shl (32 - bits)
-        val base = octets.fold(0L) { acc, o -> (acc shl 8) or o }
-        (base and (size - 1).inv()) to size
-    }
-    val total = ranges.sumOf { it.second }
-    if (total == 0L) return emptyList()
-    return List(count) {
-        var n = (0 until total).random()
-        val (base, _) = ranges.first { r -> (n < r.second).also { hit -> if (!hit) n -= r.second } }
-        val ip = base + n
-        "${ip shr 24 and 255}.${ip shr 16 and 255}.${ip shr 8 and 255}.${ip and 255}"
-    }.distinct()
-}
-
 /** TCP + TLS handshake time in ms, or null when the address is not usable. */
 private fun probe(ip: String, port: Int, sni: String): Long? = runCatching {
     val start = System.nanoTime()
@@ -77,11 +47,19 @@ private fun probe(ip: String, port: Int, sni: String): Long? = runCatching {
 }.getOrNull()
 
 @Composable
-fun CdnScannerDialog(port: Int, onApply: (String) -> Unit, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun CdnScannerDialog(
+    port: Int,
+    onApply: (String) -> Unit,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+    initialSni: String? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var cdn by remember { mutableStateOf("Cloudflare") }
-    var sni by remember { mutableStateOf(cdnSni.getValue("Cloudflare")) }
+    var source by remember { mutableStateOf(CdnScannerSupport.Source.CLOUDFLARE) }
+    var sni by remember {
+        mutableStateOf(initialSni?.takeIf { it.isNotBlank() } ?: source.defaultSni.orEmpty())
+    }
     var job by remember { mutableStateOf<Job?>(null) }
     var scanning by remember { mutableStateOf(false) }
     var done by remember { mutableIntStateOf(0) }
@@ -102,7 +80,8 @@ fun CdnScannerDialog(port: Int, onApply: (String) -> Unit, onPick: (String) -> U
         job = scope.launch {
             status = "Resolving..."
             val ips = withContext(Dispatchers.IO) {
-                runCatching { InetAddress.getAllByName(host).mapNotNull { it.hostAddress } }.getOrDefault(emptyList())
+                runCatching { InetAddress.getAllByName(host).mapNotNull { it.hostAddress } }
+                    .getOrDefault(emptyList())
             }
             total = ips.size
             for (ip in ips) {
@@ -126,8 +105,13 @@ fun CdnScannerDialog(port: Int, onApply: (String) -> Unit, onPick: (String) -> U
         scanning = true
         status = "Scanning..."
         job = scope.launch {
+            val assetName = source.assetName ?: return@launch
             val ips = withContext(Dispatchers.IO) {
-                randomIps(context.assets.open("cdn/$cdn.txt").bufferedReader().readLines(), 500)
+                runCatching {
+                    context.assets.open("cdn/$assetName").bufferedReader().use { reader ->
+                        CdnScannerSupport.sampleIps(reader.readLines(), 500)
+                    }
+                }.getOrDefault(emptyList())
             }
             total = ips.size
             val limit = Semaphore(32)
@@ -146,8 +130,6 @@ fun CdnScannerDialog(port: Int, onApply: (String) -> Unit, onPick: (String) -> U
                     }
                 }.awaitAll()
             }
-            // The first pass is a single noisy sample: re-test the leaders and rank them
-            // by success count, then by average time.
             status = "Re-testing the best..."
             val ranked = results.take(20).map { (ip, _) ->
                 async {
@@ -174,12 +156,16 @@ fun CdnScannerDialog(port: Int, onApply: (String) -> Unit, onPick: (String) -> U
                     TextButton(enabled = !scanning, onClick = { resolve() }) { Text("Get IP") }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    cdnSni.keys.forEach { name ->
-                        TextButton(enabled = !scanning, onClick = { cdn = name; sni = cdnSni.getValue(name) }) {
-                            Text(if (name == cdn) "● $name" else name)
+                    CdnScannerSupport.availableSources.forEach { item ->
+                        TextButton(enabled = !scanning, onClick = {
+                            source = item
+                            if (initialSni.isNullOrBlank()) sni = item.defaultSni.orEmpty()
+                        }) {
+                            Text(if (item == source) "● ${item.label}" else item.label)
                         }
                     }
                 }
+                Text(CdnScannerSupport.unavailableSourcesMessage)
                 OutlinedTextField(sni, { sni = it }, label = { Text("SNI") }, singleLine = true, enabled = !scanning)
                 Text("$done / $total  —  $status", Modifier.padding(vertical = 8.dp))
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp)) {

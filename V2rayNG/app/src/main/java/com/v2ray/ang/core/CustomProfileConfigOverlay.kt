@@ -2,6 +2,7 @@ package com.v2ray.ang.core
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.util.JsonUtil
@@ -13,12 +14,42 @@ internal object CustomProfileConfigOverlay {
         return EConfigType.entries.any { type -> type.name.equals(protocol, ignoreCase = true) }
     }
 
-    fun applyProfileOptions(config: JsonObject, profile: ProfileItem) {
+    fun applyProfileOptions(config: JsonObject, profile: ProfileItem, globalMuxEnabled: Boolean = false) {
         val outbounds = config.get("outbounds")?.takeIf { it.isJsonArray }?.asJsonArray ?: return
         val proxyOutbound = outbounds.firstNotNullOfOrNull { element ->
             val outbound = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@firstNotNullOfOrNull null
             outbound.takeIf(::isProxyOutbound)
         } ?: return
+
+        val protocol = proxyOutbound.get("protocol")?.takeIf { it.isJsonPrimitive }?.asString
+        val muxSupported = CoreOutboundBuilder.supportsMuxProfileProtocol(protocol)
+        val existingStream = proxyOutbound.get("streamSettings")
+            ?.takeIf { it.isJsonObject }
+            ?.asJsonObject
+        val network = existingStream?.get("network")?.takeIf { it.isJsonPrimitive }?.asString
+        val isXdrive = network.equals(com.v2ray.ang.enums.NetworkType.XDRIVE.type, ignoreCase = true)
+        val isXhttp = network.equals(com.v2ray.ang.enums.NetworkType.XHTTP.type, ignoreCase = true)
+        val shouldApplyMux = muxSupported && !isXhttp &&
+            (isXdrive || profile.muxEnabled != null || globalMuxEnabled)
+        val mux = if (shouldApplyMux) {
+            CoreOutboundBuilder.buildMuxForProfile(
+                profile = profile,
+                protocol = protocol,
+                streamNetwork = network,
+                muxEnabled = profile.muxEnabled ?: globalMuxEnabled,
+            )
+        } else {
+            null
+        }
+        val settings = proxyOutbound.get("settings")
+            ?.takeIf { it.isJsonObject }
+            ?.asJsonObject
+        if (mux != null) {
+            val targetSettings = settings ?: JsonObject().also { proxyOutbound.add("settings", it) }
+            targetSettings.add("multiplex", JsonParser.parseString(JsonUtil.toJson(mux)))
+        } else if (shouldApplyMux && !isXdrive) {
+            settings?.remove("multiplex")
+        }
 
         val dialMode = profile.dialMode?.trim()?.takeIf { it.isNotEmpty() }
         val tcpUserTimeout = TcpUserTimeoutRule.valueOf(profile)?.takeIf { it > 0 }
@@ -28,9 +59,7 @@ internal object CustomProfileConfigOverlay {
             ?.takeIf { it.isNotEmpty() }
         if (dialMode == null && tcpUserTimeout == null && finalMask == null && cipherSuites == null) return
 
-        val stream = proxyOutbound.get("streamSettings")
-            ?.takeIf { it.isJsonObject }
-            ?.asJsonObject
+        val stream = existingStream
             ?: JsonObject().also { proxyOutbound.add("streamSettings", it) }
 
         if (dialMode != null || tcpUserTimeout != null) {

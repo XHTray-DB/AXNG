@@ -109,7 +109,11 @@ object CoreConfigManager {
             return ConfigResult(false, configContext.guid, errorMessage = legacySchemaError)
         }
         MmkvManager.decodeServerConfig(configContext.guid)?.let { profile ->
-            CustomProfileConfigOverlay.applyProfileOptions(json, profile)
+            CustomProfileConfigOverlay.applyProfileOptions(
+                json,
+                profile,
+                MmkvManager.decodeSettingsBool(AppConfig.PREF_MUX_ENABLED, false),
+            )
         }
         IranDirectRouting.applyCustomConfig(json)
 

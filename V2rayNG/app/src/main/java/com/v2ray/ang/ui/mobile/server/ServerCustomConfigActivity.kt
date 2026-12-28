@@ -2,6 +2,7 @@ package com.v2ray.ang.ui.mobile.server
 
 import android.os.Bundle
 import android.view.WindowManager.LayoutParams
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +47,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -111,6 +114,7 @@ class ServerCustomConfigActivity : BaseComponentActivity() {
         ServerCustomConfigScreen(
             editGuid = editGuid,
             isRunning = isRunning,
+            allowScanner = configType == EConfigType.CUSTOM,
             initialRemarks = initialRemarks,
             initialContent = initialContent,
             onBackClick = { finish() },
@@ -219,15 +223,19 @@ private enum class CustomEditorField { Remarks, Json }
 fun ServerCustomConfigScreen(
     editGuid: String,
     isRunning: Boolean,
+    allowScanner: Boolean,
     initialRemarks: String,
     initialContent: String,
     onBackClick: () -> Unit,
     onSave: (String, String) -> Boolean,
     onDelete: () -> Unit
 ) {
+    val context = LocalContext.current
     var remarks by rememberSaveable { mutableStateOf(initialRemarks) }
     var isRemarksError by rememberSaveable { mutableStateOf(false) }
     val textFieldState = rememberTextFieldState(initialText = initialContent)
+    var showScanner by rememberSaveable { mutableStateOf(false) }
+    var scannerTarget by remember { mutableStateOf<CdnScannerSupport.ScanTarget?>(null) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     val showDelete = editGuid.isNotEmpty() && !isRunning
     var focusedField by rememberSaveable { mutableStateOf<CustomEditorField?>(null) }
@@ -352,6 +360,20 @@ fun ServerCustomConfigScreen(
                 title = EConfigType.CUSTOM.toString(),
                 onBackClick = onBackClick,
                 actions = {
+                    if (allowScanner) {
+                        TextButton(onClick = {
+                            when (val target = CdnScannerSupport.inspectCustomConfig(textFieldState.text.toString())) {
+                                is CdnScannerSupport.CustomTargetResult.Supported -> {
+                                    scannerTarget = target.target
+                                    showScanner = true
+                                }
+                                CdnScannerSupport.CustomTargetResult.InvalidJson ->
+                                    Toast.makeText(context, "Fix the custom JSON before scanning", Toast.LENGTH_SHORT).show()
+                                CdnScannerSupport.CustomTargetResult.Unsupported ->
+                                    Toast.makeText(context, "CDN scanning is unavailable for this configuration", Toast.LENGTH_SHORT).show()
+                            }
+                        }) { Text("CDN Scanner") }
+                    }
                     if (showDelete) {
                         IconButton(onClick = { showDeleteConfirm = true }) {
                             Icon(
@@ -533,6 +555,40 @@ fun ServerCustomConfigScreen(
                 )
             }
             NavigationBarsSpacer()
+        }
+    }
+
+    if (allowScanner && showScanner) {
+        val target = scannerTarget
+        if (target != null) {
+            CdnScannerDialog(
+                port = target.port,
+                initialSni = target.sni,
+                onApply = { address ->
+                    val updated = CdnScannerSupport.replacePrimaryAddress(
+                        textFieldState.text.toString(),
+                        address
+                    )
+                    if (updated != null) {
+                        textFieldState.edit { replace(0, length, updated) }
+                    } else {
+                        Toast.makeText(context, "CDN scanning is unavailable for this configuration", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onPick = { address ->
+                    val updated = CdnScannerSupport.replacePrimaryAddress(
+                        textFieldState.text.toString(),
+                        address
+                    )
+                    if (updated != null) {
+                        textFieldState.edit { replace(0, length, updated) }
+                    } else {
+                        Toast.makeText(context, "CDN scanning is unavailable for this configuration", Toast.LENGTH_SHORT).show()
+                    }
+                    showScanner = false
+                },
+                onDismiss = { showScanner = false }
+            )
         }
     }
 

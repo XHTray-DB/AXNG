@@ -110,6 +110,15 @@ class CoreOutboundBuilderMuxTest {
     }
 
     @Test
+    fun enabledMuxIsOmittedForUnsupportedProtocolAndProfileOverridePersists() {
+        assertNull(mux(profile(EConfigType.TROJAN).apply { muxEnabled = true }))
+
+        val profile = profile().apply { muxEnabled = false }
+        val reloaded = requireNotNull(JsonUtil.fromJson(JsonUtil.toJson(profile), ProfileItem::class.java))
+        assertEquals(false, reloaded.muxEnabled)
+    }
+
+    @Test
     fun standardOutboundNeverSerializesLegacyTopLevelMux() {
         val outbound = requireNotNull(CoreOutboundBuilder.convert(profile().apply { muxEnabled = true }))
         val json = JsonUtil.parseString(JsonUtil.toJson(outbound))?.asJsonObject

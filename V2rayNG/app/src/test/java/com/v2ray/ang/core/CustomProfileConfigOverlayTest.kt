@@ -43,6 +43,84 @@ class CustomProfileConfigOverlayTest {
     }
 
     @Test
+    fun customVlessUsesGlobalMuxUnlessProfileOverrideDisablesIt() {
+        val enabledConfig = JsonParser.parseString(
+            """{"outbounds":[{"protocol":"vless","streamSettings":{"network":"tcp"},"settings":{"address":"keep"}}]}""",
+        ).asJsonObject
+        val inheritedProfile = ProfileItem.create(EConfigType.CUSTOM).apply {
+            muxMaxInnerConns = 16
+            muxXudpMaxInnerConns = 4
+            muxXudpProxyUDP443 = "allow"
+        }
+
+        CustomProfileConfigOverlay.applyProfileOptions(enabledConfig, inheritedProfile, globalMuxEnabled = true)
+
+        val enabledSettings = enabledConfig.getAsJsonArray("outbounds")[0].asJsonObject.getAsJsonObject("settings")
+        assertEquals(16, enabledSettings.getAsJsonObject("multiplex").get("maxInnerConns").asInt)
+        assertEquals(4, enabledSettings.getAsJsonObject("multiplex").get("xudpMaxInnerConns").asInt)
+        assertEquals("keep", enabledSettings.get("address").asString)
+
+        val disabledConfig = JsonParser.parseString(
+            """{"outbounds":[{"protocol":"vless","streamSettings":{"network":"tcp"},"settings":{"multiplex":{"enabled":true}}}]}""",
+        ).asJsonObject
+        CustomProfileConfigOverlay.applyProfileOptions(
+            disabledConfig,
+            inheritedProfile.copy(muxEnabled = false),
+            globalMuxEnabled = true,
+        )
+
+        assertFalse(disabledConfig.getAsJsonArray("outbounds")[0].asJsonObject
+            .getAsJsonObject("settings").has("multiplex"))
+    }
+
+    @Test
+    fun customJsonMuxIsPreservedWhenGlobalMuxIsOffAndNoProfileOverrideExists() {
+        val config = JsonParser.parseString(
+            """{"outbounds":[{"protocol":"vmess","settings":{"multiplex":{"customField":"keep"}}}]}""",
+        ).asJsonObject
+
+        CustomProfileConfigOverlay.applyProfileOptions(
+            config,
+            ProfileItem.create(EConfigType.CUSTOM),
+            globalMuxEnabled = false,
+        )
+
+        val mux = config.getAsJsonArray("outbounds")[0].asJsonObject
+            .getAsJsonObject("settings").getAsJsonObject("multiplex")
+        assertEquals("keep", mux.get("customField").asString)
+    }
+
+    @Test
+    fun customXdriveKeepsMandatoryMuxAndUnsupportedProtocolIsNotOverlaid() {
+        val xdriveConfig = JsonParser.parseString(
+            """{"outbounds":[{"protocol":"vless","streamSettings":{"network":"xdrive"},"settings":{}}]}""",
+        ).asJsonObject
+        val disabledProfile = ProfileItem.create(EConfigType.CUSTOM).apply {
+            muxEnabled = false
+            muxMaxInnerConns = 16
+            muxXudpMaxInnerConns = 4
+            muxXudpProxyUDP443 = "allow"
+        }
+
+        CustomProfileConfigOverlay.applyProfileOptions(xdriveConfig, disabledProfile)
+
+        assertEquals(16, xdriveConfig.getAsJsonArray("outbounds")[0].asJsonObject
+            .getAsJsonObject("settings").getAsJsonObject("multiplex").get("maxInnerConns").asInt)
+
+        val unsupportedConfig = JsonParser.parseString(
+            """{"outbounds":[{"protocol":"trojan","settings":{"multiplex":{"custom":true}}}]}""",
+        ).asJsonObject
+        CustomProfileConfigOverlay.applyProfileOptions(
+            unsupportedConfig,
+            ProfileItem.create(EConfigType.CUSTOM).apply { muxEnabled = true },
+            globalMuxEnabled = true,
+        )
+
+        assertTrue(unsupportedConfig.getAsJsonArray("outbounds")[0].asJsonObject
+            .getAsJsonObject("settings").getAsJsonObject("multiplex").get("custom").asBoolean)
+    }
+
+    @Test
     fun speedtestRemovesAppInjectedTunRoutingDnsAndMultiplexButKeepsCustomOutbounds() {
         val config = JsonParser.parseString(
             """{"inbounds":[{"tag":"tun","protocol":"tun"}],"routing":{"rules":[]},"dns":{},"fakedns":{},"stats":{},"policy":{},"outbounds":[{"protocol":"vmess","settings":{"multiplex":{"enabled":true},"address":"keep"}}],"customRoot":"keep"}""",

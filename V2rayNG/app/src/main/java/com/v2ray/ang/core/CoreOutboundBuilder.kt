@@ -50,74 +50,70 @@ object CoreOutboundBuilder {
         return outbound
     }
 
+    internal fun supportsMuxProfileProtocol(protocol: String?): Boolean =
+        protocol.equals(EConfigType.VMESS.name, true) || protocol.equals(EConfigType.VLESS.name, true)
+
+    /** Builds the same protocol-checked mux settings for generated and raw custom outbounds. */
+    internal fun buildMuxForProfile(
+        profile: ProfileItem,
+        protocol: String?,
+        streamNetwork: String?,
+        muxEnabled: Boolean,
+    ): OutboundBean.OutSettingsBean.MuxBean? {
+        if (!supportsMuxProfileProtocol(protocol) || streamNetwork.equals(NetworkType.XHTTP.type, true)) {
+            return null
+        }
+        val xdrive = streamNetwork.equals(NetworkType.XDRIVE.type, true)
+        if (!xdrive && !muxEnabled) return null
+
+        val maxInnerConns = profile.muxMaxInnerConns ?: MmkvManager.decodeSettingsString(
+            AppConfig.PREF_MUX_CONCURRENCY,
+            AppConfig.DEFAULT_MUX_MAX_INNER_CONNS,
+        )?.toIntOrNull() ?: AppConfig.DEFAULT_MUX_MAX_INNER_CONNS.toInt()
+        val xudpMaxInnerConns = profile.muxXudpMaxInnerConns ?: MmkvManager.decodeSettingsString(
+            AppConfig.PREF_MUX_XUDP_CONCURRENCY,
+            AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS,
+        )?.toIntOrNull() ?: AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS.toInt()
+
+        if (xdrive) {
+            // Xray-core requires XDrive multiplexing even when the optional profile toggle is off.
+            return buildXdriveMux(
+                maxInnerConns = maxInnerConns,
+                xudpMaxInnerConns = xudpMaxInnerConns,
+                xudpProxyUDP443 = profile.muxXudpProxyUDP443,
+                maxReuseTimes = profile.muxMaxReuseTimes,
+                xudpMaxReuseTimes = profile.muxXudpMaxReuseTimes,
+            )
+        }
+        val proxyUdp443 = profile.muxXudpProxyUDP443
+            ?: MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC)
+        val isVision = protocol.equals(EConfigType.VLESS.name, ignoreCase = true) &&
+            profile.flow.equals("xtls-rprx-vision", ignoreCase = true)
+        return if (isVision) {
+            OutboundBean.OutSettingsBean.MuxBean(
+                xudpMaxInnerConns = xudpMaxInnerConns,
+                xudpProxyUDP443 = proxyUdp443,
+                xudpMaxReuseTimes = profile.muxXudpMaxReuseTimes,
+            )
+        } else {
+            OutboundBean.OutSettingsBean.MuxBean(
+                maxInnerConns = maxInnerConns,
+                xudpMaxInnerConns = xudpMaxInnerConns,
+                xudpProxyUDP443 = proxyUdp443,
+                maxReuseTimes = profile.muxMaxReuseTimes,
+                xudpMaxReuseTimes = profile.muxXudpMaxReuseTimes,
+            )
+        }
+    }
+
     /** Applies global outbound options (mux, protocol-specific tweaks, etc.). */
     private fun updateOutboundWithGlobalSettings(outbound: OutboundBean, profile: ProfileItem): Boolean {
         try {
             val protocol = outbound.protocol
             val streamNetwork = outbound.streamSettings?.network
             val settings = outbound.settings
-            if (protocol.equals(EConfigType.SHADOWSOCKS.name, true)
-                || protocol.equals(EConfigType.SOCKS.name, true)
-                || protocol.equals(EConfigType.HTTP.name, true)
-                || protocol.equals(EConfigType.TROJAN.name, true)
-                || protocol.equals(EConfigType.WIREGUARD.name, true)
-                || protocol.equals(EConfigType.HYSTERIA2.name, true)
-                || protocol.equals(EConfigType.HYSTERIA.name, true)
-                || protocol.equals(EConfigType.MASQUE.name, true)
-            ) {
-                settings?.multiplex = null
-                return true
-            }
-
-            if (streamNetwork == NetworkType.XHTTP.type) {
-                settings?.multiplex = null
-                return true
-            }
-
-            val globalMaxInnerConns = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_CONCURRENCY, "8")
-                ?.toIntOrNull() ?: AppConfig.DEFAULT_MUX_MAX_INNER_CONNS.toInt()
-            val globalXudpMaxInnerConns = MmkvManager.decodeSettingsString(
-                AppConfig.PREF_MUX_XUDP_CONCURRENCY,
-                AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS,
-            )?.toIntOrNull() ?: AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS.toInt()
             val muxEnabled = profile.muxEnabled ?: MmkvManager.decodeSettingsBool(AppConfig.PREF_MUX_ENABLED, false)
-
-            if (streamNetwork == NetworkType.XDRIVE.type) {
-                // Xray-core requires XDrive multiplexing even when the optional profile toggle is off.
-                settings?.multiplex = buildXdriveMux(
-                    maxInnerConns = profile.muxMaxInnerConns ?: globalMaxInnerConns,
-                    xudpMaxInnerConns = profile.muxXudpMaxInnerConns ?: globalXudpMaxInnerConns,
-                    xudpProxyUDP443 = profile.muxXudpProxyUDP443,
-                    maxReuseTimes = profile.muxMaxReuseTimes,
-                    xudpMaxReuseTimes = profile.muxXudpMaxReuseTimes,
-                )
-            } else if (!muxEnabled || !protocol.equals(EConfigType.VMESS.name, true) &&
-                !protocol.equals(EConfigType.VLESS.name, true)
-            ) {
-                settings?.multiplex = null
-            } else {
-                val xudpMaxInnerConns = profile.muxXudpMaxInnerConns ?: globalXudpMaxInnerConns
-                val proxyUdp443 = profile.muxXudpProxyUDP443
-                    ?: MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC)
-                val isVision = protocol.equals(EConfigType.VLESS.name, true) &&
-                    profile.flow.equals("xtls-rprx-vision", ignoreCase = true)
-                settings?.multiplex = if (isVision) {
-                    OutboundBean.OutSettingsBean.MuxBean(
-                        xudpMaxInnerConns = xudpMaxInnerConns,
-                        xudpProxyUDP443 = proxyUdp443,
-                        xudpMaxReuseTimes = profile.muxXudpMaxReuseTimes,
-                    )
-                } else {
-                    OutboundBean.OutSettingsBean.MuxBean(
-                        maxInnerConns = profile.muxMaxInnerConns ?: globalMaxInnerConns,
-                        xudpMaxInnerConns = xudpMaxInnerConns,
-                        xudpProxyUDP443 = proxyUdp443,
-                        maxReuseTimes = profile.muxMaxReuseTimes,
-                        xudpMaxReuseTimes = profile.muxXudpMaxReuseTimes,
-                    )
-                }
-            }
-
+            settings?.multiplex = buildMuxForProfile(profile, protocol, streamNetwork, muxEnabled)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to update outbound with global settings", e)
             return false

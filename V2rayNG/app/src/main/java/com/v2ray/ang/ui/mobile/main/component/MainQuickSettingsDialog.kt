@@ -17,8 +17,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.enums.NetworkType
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.ui.mobile.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.mobile.server.CipherSuitesField
 import com.v2ray.ang.ui.mobile.server.DialModeField
 import com.v2ray.ang.ui.mobile.server.FinalMaskField
@@ -31,6 +36,23 @@ fun MainQuickSettingsDialog(
     onSave: (ProfileItem) -> Unit,
 ) {
     var dialMode by remember(profile) { mutableStateOf(profile.dialMode.orEmpty()) }
+    val globalMuxEnabled = remember(profile) {
+        MmkvManager.decodeSettingsBool(AppConfig.PREF_MUX_ENABLED, false)
+    }
+    val isXdrive = profile.network.equals(NetworkType.XDRIVE.type, ignoreCase = true)
+    val isXhttp = profile.network.equals(NetworkType.XHTTP.type, ignoreCase = true)
+    val muxControlEnabled = profile.configType == EConfigType.VMESS ||
+        profile.configType == EConfigType.VLESS || profile.configType == EConfigType.CUSTOM
+    var muxEnabled by remember(profile, globalMuxEnabled) {
+        mutableStateOf(
+            when {
+                isXdrive -> true
+                isXhttp -> false
+                !muxControlEnabled -> false
+                else -> profile.muxEnabled ?: globalMuxEnabled
+            }
+        )
+    }
     var finalMask by remember(profile) { mutableStateOf(profile.finalMask.orEmpty()) }
     var cipherSuites by remember(profile) { mutableStateOf(profile.cipherSuites.orEmpty()) }
     var invalidFinalMask by remember(profile) { mutableStateOf(false) }
@@ -47,6 +69,13 @@ fun MainQuickSettingsDialog(
                     .verticalScroll(scrollState),
             ) {
                 DialModeField(value = dialMode, onValueChange = { dialMode = it })
+                SettingsSwitchItem(
+                    title = stringResource(R.string.server_lab_mux_enabled),
+                    summary = stringResource(R.string.server_lab_summary_mux_enabled),
+                    checked = muxEnabled,
+                    onCheckedChange = { muxEnabled = it },
+                    enabled = muxControlEnabled && !isXhttp && !isXdrive,
+                )
                 FinalMaskField(value = finalMask, onValueChange = {
                     finalMask = it
                     invalidFinalMask = false
@@ -68,6 +97,11 @@ fun MainQuickSettingsDialog(
                 } else {
                     onSave(
                         profile.copy(
+                            muxEnabled = if (muxControlEnabled && !isXhttp && !isXdrive) {
+                                muxEnabled
+                            } else {
+                                profile.muxEnabled
+                            },
                             dialMode = dialMode.takeIf(String::isNotBlank),
                             finalMask = finalMask.takeIf(String::isNotBlank),
                             cipherSuites = cipherSuites.takeIf(String::isNotBlank),
