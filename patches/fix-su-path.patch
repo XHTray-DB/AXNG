@@ -1,0 +1,34 @@
+diff --git a/transport/internet/tcpspoofing/helper_android.go b/transport/internet/tcpspoofing/helper_android.go
+index f1f4917..4c0b507 100644
+--- a/transport/internet/tcpspoofing/helper_android.go
++++ b/transport/internet/tcpspoofing/helper_android.go
+@@ -66,7 +66,7 @@ func acquireRootSockets(helperPath string, bypassMark uint32, socketDir string)
+ 	defer ln.Close()
+ 	_ = os.Chmod(path, 0600)
+ 	_ = ln.SetDeadline(time.Now().Add(10 * time.Second))
+-	cmd := exec.Command("su", "-c", shellQuote(helperPath)+" "+shellQuote(path)+" "+strconv.FormatUint(uint64(bypassMark), 10))
++	cmd := exec.Command(suPath(), "-c", shellQuote(helperPath)+" "+shellQuote(path)+" "+strconv.FormatUint(uint64(bypassMark), 10))
+ 	if err := cmd.Start(); err != nil {
+ 		return -1, -1, fmt.Errorf("TCP-Spoofing: launch root helper: %w", err)
+ 	}
+@@ -84,6 +84,20 @@ func acquireRootSockets(helperPath string, bypassMark uint32, socketDir string)
+ 	return fds[0], fds[1], nil
+ }
+ 
++// suPath avoids relying only on a PATH lookup, which can miss the su that
++// root managers expose virtually.
++func suPath() string {
++	if p, err := exec.LookPath("su"); err == nil {
++		return p
++	}
++	for _, p := range []string{"/system/bin/su", "/system/xbin/su", "/debug_ramdisk/su", "/sbin/su"} {
++		if _, err := os.Stat(p); err == nil {
++			return p
++		}
++	}
++	return "/system/bin/su"
++}
++
+ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+ 
+ // RunRootHelper opens and transfers the TCP sniffer and raw IP sender sockets.

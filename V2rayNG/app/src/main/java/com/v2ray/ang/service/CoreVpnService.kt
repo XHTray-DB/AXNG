@@ -17,10 +17,12 @@ import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.contracts.ServiceControl
 import com.v2ray.ang.contracts.Tun2SocksControl
 import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.core.VpnEngineLock
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.root.RootLanSharing
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
@@ -87,7 +89,18 @@ class CoreVpnService : VpnService(), ServiceControl {
             return START_NOT_STICKY
         }
         LogUtil.i(AppConfig.TAG, "StartCore-VPN: Service command received, systemVpnStart=$isSystemVpnStart")
+        val lockAlreadyOwned = VpnEngineLock.isHeldByCurrentProcess(VpnEngineLock.OWNER_XRAY)
+        if (!VpnEngineLock.tryAcquire(this, VpnEngineLock.OWNER_XRAY)) {
+            val message = "FireVPN is active; stop it before starting AXNG."
+            LogUtil.w(AppConfig.TAG, "StartCore-VPN: $message")
+            MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_START_FAILURE, message)
+            NotificationManager.cancelNotification()
+            unlockStart()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!setupVpnService()) {
+            if (!lockAlreadyOwned) VpnEngineLock.release(VpnEngineLock.OWNER_XRAY)
             unlockStart()
             // Stop service if setup fails to avoid infinite restart loops (START_STICKY)
             stopSelf()

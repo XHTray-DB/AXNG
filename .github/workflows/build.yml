@@ -3,9 +3,25 @@ name: Build APK
 on:
   workflow_dispatch:
     inputs:
-      release_tag:
-        required: false
+      publish_release:
+        description: Set true only after explicit approval of the reviewed stable release payload
+        required: true
+        type: boolean
+        default: false
+      source_commit:
+        description: Exact current branch commit to build and release
+        required: true
         type: string
+      sign_with_release_key:
+        description: Build-only signing; enabled only for task/firevpn-integration at the pinned FireVPN source commit
+        required: true
+        type: boolean
+        default: false
+      release_tag:
+        description: Build-only test pin is v2.4.10; public-release validation remains separately restricted
+        required: true
+        type: string
+        default: v2.4.10
   push:
     branches:
       - master
@@ -23,9 +39,48 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v7
       with:
+        ref: ${{ github.event_name == 'workflow_dispatch' && inputs.source_commit != '' && inputs.source_commit || github.sha }}
         submodules: 'recursive'
         fetch-depth: '0'
         persist-credentials: false
+
+    - name: Validate workflow dispatch and signing mode
+      if: github.event_name == 'workflow_dispatch'
+      env:
+        PUBLISH_RELEASE: ${{ inputs.publish_release }}
+        SIGN_WITH_RELEASE_KEY: ${{ inputs.sign_with_release_key }}
+        SOURCE_COMMIT: ${{ inputs.source_commit }}
+        RELEASE_TAG: ${{ inputs.release_tag }}
+      run: |
+        set -euo pipefail
+        if [[ "$PUBLISH_RELEASE" == "true" ]]; then
+          [[ "$SIGN_WITH_RELEASE_KEY" == "false" ]] || { echo 'Choose either a build-only signed APK or a release, not both'; exit 1; }
+          [[ "$GITHUB_REF" == "refs/heads/task/firevpn-integration" ]] || { echo 'Release is restricted to task/firevpn-integration'; exit 1; }
+          [[ "$RELEASE_TAG" == "v2.4.9" ]] || { echo 'Release tag must be v2.4.9'; exit 1; }
+          [[ "$SOURCE_COMMIT" == "ad055d19e4f7ac6ea221763dc4d9eca1e5beb159" ]] || { echo 'Release source is pinned to the reviewed FireVPN Home fix commit'; exit 1; }
+        elif [[ "$SIGN_WITH_RELEASE_KEY" == "true" ]]; then
+          [[ "$GITHUB_REF" == "refs/heads/task/firevpn-integration" ]] || { echo 'Build-only release signing is restricted to task/firevpn-integration'; exit 1; }
+          [[ "$RELEASE_TAG" == "v2.4.10" ]] || { echo 'Build-only signing is pinned to v2.4.10'; exit 1; }
+          [[ "$SOURCE_COMMIT" == "2ad36a4cdfa22691738c08e33fbd64ec30748c8c" ]] || { echo 'Build-only signing is pinned to the 2.4.10 test source'; exit 1; }
+        fi
+
+    - name: Guard against FireVPN dashboard DOM regression
+      run: |
+        set -euo pipefail
+        TAB="V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/FireVpnTab.kt"
+        if grep -Ein 'webview|evaluatejavascript|loadurl|loaddatawithbaseurl|addjavascriptinterface|#power|textcontent|queryselector|document\.getelementbyid|arman vpn|firevpn_logo' "$TAB"; then
+          echo '::error::FireVpnTab must remain native; hiding upstream #power caused the null textContent crash.'
+          exit 1
+        fi
+
+    - name: Checkout pinned FireVPN upstream
+      uses: actions/checkout@v7
+      with:
+        repository: armanlife/arman-vpn-client
+        ref: dd90ff99e4e2aa3006154ef12a37e58cc0629689
+        path: FireVPN-upstream
+        persist-credentials: false
+        submodules: false
 
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
@@ -40,6 +95,48 @@ jobs:
           --channel=0 \
           --install "ndk;$NDK_VERSION"
         echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> $GITHUB_ENV
+
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Restore Aether Rust cache
+      id: cache-aether-restore
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          aether/aether/target
+        key: aether-rust-${{ runner.os }}-${{ env.NDK_VERSION }}-${{ hashFiles('aether/aether/Cargo.lock') }}-${{ hashFiles('compile-aether.sh') }}
+
+    - name: Setup Go for Aether helpers
+      uses: actions/setup-go@v6
+      with:
+        go-version: stable
+
+    - name: Build Aether engine and transport helpers
+      run: |
+        bash compile-aether.sh
+        bash compile-psiphon.sh
+        bash compile-pt.sh
+        APP_LIBS="$GITHUB_WORKSPACE/V2rayNG/app/libs"
+        for ABI in armeabi-v7a arm64-v8a x86_64; do
+          mkdir -p "$APP_LIBS/$ABI"
+          cp "libs-aether/$ABI/libaether.so" "$APP_LIBS/$ABI/libaxng-tunnel.so"
+          cp "libs-psiphon/$ABI/libpsiphon-tunnel-core.so" "$APP_LIBS/$ABI/"
+          cp "libs-pt/$ABI/liblyrebird.so" "$APP_LIBS/$ABI/"
+          chmod 755 "$APP_LIBS/$ABI/libaxng-tunnel.so" "$APP_LIBS/$ABI/libpsiphon-tunnel-core.so" "$APP_LIBS/$ABI/liblyrebird.so"
+        done
+
+    - name: Save Aether Rust cache
+      if: steps.cache-aether-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          aether/aether/target
+        key: aether-rust-${{ runner.os }}-${{ env.NDK_VERSION }}-${{ hashFiles('aether/aether/Cargo.lock') }}-${{ hashFiles('compile-aether.sh') }}
 
     - name: Restore cached libhevtun
       id: cache-libhevtun-restore
@@ -64,27 +161,106 @@ jobs:
       run: |
         cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
 
-    - name: Fetch AndroidLibXrayLite tag
+    - name: Build and stage FireVPN's isolated Hev library
       run: |
-        pushd AndroidLibXrayLite
-        # The aar is downloaded from the release for this tag, so the submodule
-        # has to sit exactly on it. `--abbrev=0` fell back to the nearest older
-        # tag, shipping a core that did not match the submodule source.
-        if ! CURRENT_TAG=$(git describe --tags --exact-match 2>/dev/null); then
-          echo "::error::AndroidLibXrayLite is at $(git rev-parse --short HEAD), which is not a tagged release, so there is no aar that matches it. Tag and release it first."
-          exit 1
-        fi
-        echo "Current tag in this repo: $CURRENT_TAG"
-        echo "CURRENT_TAG=$CURRENT_TAG" >> $GITHUB_ENV
-        popd
+        test "$(git -C FireVPN-upstream rev-parse HEAD)" = "dd90ff99e4e2aa3006154ef12a37e58cc0629689"
+        test -f FireVPN-upstream/LICENSE
+        bash compile-firevpn-hev.sh
+        mkdir -p V2rayNG/app/libs
+        cp -a libs-firevpn/. V2rayNG/app/libs/
 
-    - name: Download libv2ray
-      uses: robinraju/release-downloader@v1.13
+    # Routing names geosite:/geoip: lists and the core refuses to start without the files; *.dat is
+    # git-ignored, so the build fetches them into the app assets (the app copies them on first start).
+    - name: Fetch the geo files
+      run: bash fetch-geo.sh
+
+    - name: Fetch and verify the signed Psiphon seed list
+      run: bash fetch-psiphon-servers.sh
+
+    - name: Clone my AndroidLibXrayLite fork
+      run: |
+        git clone --depth 1 https://github.com/XHTray-DB/AndroidLibXrayLite AndroidLibXrayLite
+
+    - name: Patch Xray-core (su path)
+      run: |
+        git clone --filter=blob:none https://github.com/XHTray-DB/Xray-core Xray-core-fix
+        git -C Xray-core-fix checkout eecf5297cfa42c3ae9d792bbebf46098c80f786e
+        git -C Xray-core-fix apply ../patches/fix-su-path.patch
+        cd AndroidLibXrayLite
+        sed -i 's#^replace github.com/xtls/xray-core => .*#replace github.com/xtls/xray-core => ../Xray-core-fix#' go.mod
+
+    - name: Setup Go
+      uses: actions/setup-go@v6
       with:
-        repository: '2dust/AndroidLibXrayLite'
-        tag: ${{ env.CURRENT_TAG }}
-        fileName: 'libv2ray.aar'
-        out-file-path: V2rayNG/app/libs/
+        go-version: '1.27.2'
+
+    - name: Inject FireVPN Go shim into libv2ray
+      run: |
+        set -euo pipefail
+        test -f firevpn/firevpn.go
+        test "$(git -C FireVPN-upstream rev-parse HEAD)" = "dd90ff99e4e2aa3006154ef12a37e58cc0629689"
+        grep -Fx 'module github.com/armanlife/arman-vpn-client/core' FireVPN-upstream/core/go.mod
+        cp firevpn/firevpn.go AndroidLibXrayLite/firevpn.go
+        cd AndroidLibXrayLite
+        go mod edit -require=github.com/armanlife/arman-vpn-client/core@v0.0.0
+        go mod edit -replace=github.com/armanlife/arman-vpn-client/core=../FireVPN-upstream/core
+        grep -F 'github.com/armanlife/arman-vpn-client/core' go.mod
+
+    - name: Build libv2ray from my core
+      run: |
+        set -euo pipefail
+        NDK_VER=29.0.14206865
+        echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VER" > /dev/null
+        export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VER
+        cd AndroidLibXrayLite
+        go install golang.org/x/mobile/cmd/gomobile@latest
+        export PATH=$PATH:$(go env GOPATH)/bin
+        gomobile init
+        go mod tidy -v
+        go list -m -f '{{.Dir}}' github.com/armanlife/arman-vpn-client/core | grep -F "$GITHUB_WORKSPACE/FireVPN-upstream/core"
+        for ARCH in arm64 amd64 arm 386; do
+          echo "Checking android/$ARCH"
+          GOOS=android GOARCH=$ARCH go list -m -json -tags=android all >/dev/null || exit 1
+        done
+        gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' ./
+        test -s libv2ray.aar
+        unzip -Z1 libv2ray.aar > "$RUNNER_TEMP/libv2ray.aar.entries"
+        for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
+          grep -Fx "jni/$ABI/libgojni.so" "$RUNNER_TEMP/libv2ray.aar.entries"
+        done
+        unzip -p libv2ray.aar classes.jar > "$RUNNER_TEMP/libv2ray-classes.jar"
+        javap -classpath "$RUNNER_TEMP/libv2ray-classes.jar" libv2ray.Libv2ray > "$RUNNER_TEMP/libv2ray-api.txt"
+        for METHOD in startFirevpn stopFirevpn setFirevpnOn connectFirevpn firevpnRunning firevpnIsOn firevpnDashboardAddress firevpnLastError firevpnTunConfig firevpnTunMtu firevpnNetworkChanged stopFirevpnTun setFirevpnTimeZone setFirevpnWarpEngine firevpnDirectApps; do
+          grep -Eq "[[:space:]]$METHOD\\(" "$RUNNER_TEMP/libv2ray-api.txt" || { echo "Missing gomobile API method: $METHOD"; exit 1; }
+        done
+        mkdir -p ../V2rayNG/app/libs
+        cp libv2ray.aar ../V2rayNG/app/libs/
+        for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
+          test -s "../V2rayNG/app/libs/$ABI/libfirevpn-hev-socks5-tunnel.so"
+        done
+        for TARGET in arm64-v8a:arm64 armeabi-v7a:arm x86_64:amd64 x86:386; do
+          ABI=${TARGET%%:*}
+          ARCH=${TARGET##*:}
+          OUT="../V2rayNG/app/libs/$ABI/libtcpspoofing-root-helper.so"
+          mkdir -p "$(dirname "$OUT")"
+          echo "Building TCP-Spoofing root helper for android/$ARCH ($ABI)"
+          case "$ABI" in
+            arm64-v8a)
+              GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -buildid=' -o "$OUT" ./cmd/tcpspoofing-root-helper
+              ;;
+            armeabi-v7a)
+              CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi24-clang" GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 go build -trimpath -ldflags='-s -w -buildid=' -o "$OUT" ./cmd/tcpspoofing-root-helper
+              ;;
+            x86_64)
+              CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang" GOOS=android GOARCH=amd64 CGO_ENABLED=1 go build -trimpath -ldflags='-s -w -buildid=' -o "$OUT" ./cmd/tcpspoofing-root-helper
+              ;;
+            x86)
+              CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/i686-linux-android24-clang" GOOS=android GOARCH=386 CGO_ENABLED=1 go build -trimpath -ldflags='-s -w -buildid=' -o "$OUT" ./cmd/tcpspoofing-root-helper
+              ;;
+          esac
+          test -s "$OUT"
+          file "$OUT"
+        done
 
     - name: Setup Java
       uses: actions/setup-java@v6
@@ -92,20 +268,140 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
 
-    - name: Decode Keystore
-      uses: timheuer/base64-to-file@v2.0.0
-      id: android_keystore
-      with:
-        fileName: "android_keystore.jks"
-        encodedString: ${{ secrets.APP_KEYSTORE_BASE64 }}
+    - name: Check Android signing secret presence only
+      if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.4.10' && inputs.source_commit == '2ad36a4cdfa22691738c08e33fbd64ec30748c8c' && github.ref == 'refs/heads/task/firevpn-integration') || (inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration')) }}
+      env:
+        APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
+        APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
+        APP_KEYSTORE_ALIAS: ${{ secrets.APP_KEYSTORE_ALIAS }}
+        APP_KEY_PASSWORD: ${{ secrets.APP_KEY_PASSWORD }}
+      run: |
+        missing=0
+        for name in APP_KEYSTORE_BASE64 APP_KEYSTORE_PASSWORD APP_KEYSTORE_ALIAS APP_KEY_PASSWORD; do
+          if [[ -n "${!name}" ]]; then
+            printf '%s: present\n' "$name"
+          else
+            printf '%s: missing\n' "$name"
+            missing=1
+          fi
+        done
+        [[ "$missing" -eq 0 ]] || { echo 'Required Android signing secrets are missing'; exit 1; }
+
+    - name: Prepare temporary keystore for ordinary build-only runs
+      if: ${{ github.event_name != 'workflow_dispatch' || (inputs.publish_release == false && inputs.sign_with_release_key == false) }}
+      run: |
+        echo "::warning::Build-only verification uses a temporary signing key; do not distribute these APKs"
+        keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -storepass axngtest -keypass axngtest -alias axng -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AXNG"
+        echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+        echo "KS_PASS=axngtest" >> "$GITHUB_ENV"
+        echo "KEY_ALIAS=axng" >> "$GITHUB_ENV"
+        echo "KEY_PASS=axngtest" >> "$GITHUB_ENV"
+
+    - name: Prepare keystore for approved public release
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration' }}
+      env:
+        APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
+        APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
+        APP_KEYSTORE_ALIAS: ${{ secrets.APP_KEYSTORE_ALIAS }}
+        APP_KEY_PASSWORD: ${{ secrets.APP_KEY_PASSWORD }}
+      run: |
+        set -euo pipefail
+        umask 077
+        printf '%s' "$APP_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+        echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+        echo "KS_PASS=$APP_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+        echo "KEY_ALIAS=$APP_KEYSTORE_ALIAS" >> "$GITHUB_ENV"
+        echo "KEY_PASS=$APP_KEY_PASSWORD" >> "$GITHUB_ENV"
 
     - name: Build APK
+      env:
+        SIGN_WITH_RELEASE_KEY: ${{ inputs.sign_with_release_key }}
       run: |
         cd ${{ github.workspace }}/V2rayNG
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
-        ./gradlew licenseFdroidReleaseReport -PNDK_VERSION="$NDK_VERSION"
-        ./gradlew assembleRelease -PNDK_VERSION="$NDK_VERSION" -Pandroid.injected.signing.store.file=${{ steps.android_keystore.outputs.filePath }} -Pandroid.injected.signing.store.password=${{ secrets.APP_KEYSTORE_PASSWORD }} -Pandroid.injected.signing.key.alias=${{ secrets.APP_KEYSTORE_ALIAS }} -Pandroid.injected.signing.key.password=${{ secrets.APP_KEY_PASSWORD }}
+        ./gradlew test -PNDK_VERSION="$NDK_VERSION"
+        ./gradlew licensePlaystoreReleaseReport -PNDK_VERSION="$NDK_VERSION"
+        if [[ "$SIGN_WITH_RELEASE_KEY" == "true" ]]; then
+          ./gradlew assembleRelease -PNDK_VERSION="$NDK_VERSION"
+        else
+          ./gradlew assembleRelease -PNDK_VERSION="$NDK_VERSION" -Pandroid.injected.signing.store.file="$ANDROID_KEYSTORE_FILE" -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias="$KEY_ALIAS" -Pandroid.injected.signing.key.password="$KEY_PASS"
+        fi
+
+    - name: Sign build-only APKs with the original release key
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.4.10' && inputs.source_commit == '2ad36a4cdfa22691738c08e33fbd64ec30748c8c' && github.ref == 'refs/heads/task/firevpn-integration' }}
+      env:
+        APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
+        APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
+        APP_KEYSTORE_ALIAS: ${{ secrets.APP_KEYSTORE_ALIAS }}
+        APP_KEY_PASSWORD: ${{ secrets.APP_KEY_PASSWORD }}
+      run: |
+        set -euo pipefail
+        umask 077
+        KEYSTORE="$RUNNER_TEMP/release.jks"
+        VERIFY_LOG="$RUNNER_TEMP/apk-signature-check.txt"
+        APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+        trap 'rm -f "$KEYSTORE" "$VERIFY_LOG"' EXIT
+        printf '%s' "$APP_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+        count=0
+        for APK in "$GITHUB_WORKSPACE"/V2rayNG/app/build/outputs/apk/*/release/*.apk; do
+          [[ -f "$APK" ]] || continue
+          SIGNED_APK="${APK%.apk}.signed.apk"
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass env:APP_KEYSTORE_PASSWORD --ks-key-alias "$APP_KEYSTORE_ALIAS" --key-pass env:APP_KEY_PASSWORD --out "$SIGNED_APK" "$APK"
+          "$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK" > "$VERIFY_LOG"
+          grep -Fqi 'D9D61A4467F7918D78FD53420FA19E7689E9BE3077310B644A211B654D1D8640' "$VERIFY_LOG" || { echo "Unexpected signing certificate for $(basename "$APK")"; exit 1; }
+          mv "$SIGNED_APK" "$APK"
+          count=$((count + 1))
+          echo "Signed and verified $(basename "$APK") with the expected release certificate"
+        done
+        [[ "$count" -eq 5 ]] || { echo "Expected five signed APKs, found $count"; exit 1; }
+
+    - name: Verify original release certificate for public release APKs
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration' }}
+      run: |
+        set -euo pipefail
+        APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+        VERIFY_LOG="$RUNNER_TEMP/public-apk-signature-check.txt"
+        trap 'rm -f "$VERIFY_LOG"' EXIT
+        count=0
+        for APK in "$GITHUB_WORKSPACE"/V2rayNG/app/build/outputs/apk/*/release/*.apk; do
+          [[ -f "$APK" ]] || continue
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > "$VERIFY_LOG"
+          grep -Fqi 'D9D61A4467F7918D78FD53420FA19E7689E9BE3077310B644A211B654D1D8640' "$VERIFY_LOG" || { echo "Unexpected signing certificate for $(basename "$APK")"; exit 1; }
+          echo "Verified original release certificate for $(basename "$APK")"
+          count=$((count + 1))
+        done
+        [[ "$count" -eq 5 ]] || { echo "Expected five signed APKs, found $count"; exit 1; }
+
+    - name: Verify packaged tunnel ABIs and helpers
+      run: |
+        set -euo pipefail
+        declare -A SEEN_ABIS=()
+        APK_COUNT=0
+        for APK in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*.apk; do
+          [ -f "$APK" ] || continue
+          APK_COUNT=$((APK_COUNT + 1))
+          echo "Checking $(basename "$APK")"
+          CONTENTS="$(unzip -Z1 "$APK")"
+          for ABI in armeabi-v7a arm64-v8a x86_64 x86; do
+            if grep -q "^lib/$ABI/.*\\.so$" <<< "$CONTENTS"; then
+              SEEN_ABIS[$ABI]=1
+              grep -q "^lib/$ABI/libgojni.so$" <<< "$CONTENTS"
+              grep -q "^lib/$ABI/libfirevpn-hev-socks5-tunnel.so$" <<< "$CONTENTS"
+              if [[ "$ABI" == "x86" ]]; then
+                ! grep -q '^lib/x86/libaxng-tunnel.so$' <<< "$CONTENTS"
+                continue
+              fi
+              grep -q "^lib/$ABI/libaxng-tunnel.so$" <<< "$CONTENTS"
+              grep -q "^lib/$ABI/libpsiphon-tunnel-core.so$" <<< "$CONTENTS"
+              grep -q "^lib/$ABI/liblyrebird.so$" <<< "$CONTENTS"
+            fi
+          done
+        done
+        [[ "$APK_COUNT" -eq 5 ]] || { echo "Expected five APKs, found $APK_COUNT"; exit 1; }
+        for ABI in armeabi-v7a arm64-v8a x86_64 x86; do
+          [[ -n "${SEEN_ABIS[$ABI]:-}" ]]
+        done
     
     - name: Upload arm64-v8a APK
       uses: actions/upload-artifact@v7
@@ -126,7 +422,14 @@ jobs:
       if: ${{  success() }}
       with:
         name: x86-apk
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*x86*.apk
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*_x86.apk
+
+    - name: Upload x86_64 APK
+      uses: actions/upload-artifact@v7
+      if: ${{ success() }}
+      with:
+        name: x86_64
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*_x86_64.apk
 
     - name: Upload universal APK
       uses: actions/upload-artifact@v7
@@ -138,9 +441,9 @@ jobs:
   sign-and-release:
     needs: build
     runs-on: ubuntu-26.04
-    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration'
     permissions:
-      contents: write # upload-release-action uploads the APKs, their signatures and the public key to the release
+      contents: write # upload-release-action uploads the five APKs to the release
 
     steps:
       - name: Download APK artifacts
@@ -148,23 +451,48 @@ jobs:
         with:
           path: release
 
-      - name: Sign APK files
+      - name: Prepare APK-only release assets
         run: |
-          printf '%s' "${{ secrets.GPG_PRIVATE_KEY }}" | gpg --batch --import
-          KEY=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
           mkdir -p release-files
-
-          find release -type f -name '*.apk' | while read apk; do
+          mapfile -t APKS < <(find release -type f -name '*.apk' -print | sort)
+          if [[ "${#APKS[@]}" -ne 5 ]]; then
+            echo "::error::Expected exactly five APK artifacts, found ${#APKS[@]}"
+            exit 1
+          fi
+          for apk in "${APKS[@]}"; do
             cp "$apk" release-files/
-            gpg --batch --yes --local-user "$KEY" --detach-sign --output "release-files/$(basename "$apk").sig" "$apk"
           done
+          [[ "$(find release-files -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 5 ]]
+          [[ "$(find release-files -maxdepth 1 -type f | wc -l)" -eq 5 ]]
 
-          gpg --armor --export "$KEY" > release-files/v2rayN-public-key.asc
-
-      - name: Upload APKs, signatures and public key to release
+      - name: Upload APKs to release
         uses: svenstaro/upload-release-action@v2
         with:
-          file: release-files/*
+          file: release-files/*.apk
           tag: ${{ inputs.release_tag }}
+          target_commit: ${{ inputs.source_commit }}
+          release_name: "AXNG 2.4.9 — Ocean Blue"
+          body: |
+            ## What's new
+
+            - Replaced the former purple/lilac colors with the dark Ocean Blue palette across Xray and FireVPN screens.
+            - Unified cards, navigation, notifications, connection controls, and status colors; connected states use soft mint green and disconnected states use red.
+            - Starting FireVPN from Home keeps the Home screen visible instead of switching tabs automatically.
+            - Fixed Home Upload/Download to show FireVPN's live traffic rates and added a Home HTTPS-through-tunnel latency test with a visible result (not ICMP ping).
+            - Preserved AXNG's existing Xray/Aether functionality and the independent FireVPN connection path.
+
+            ## Build and verification
+
+            - Built from AXNG commit `${{ inputs.source_commit }}`.
+            - [GitHub Actions run](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}) passed Gradle unit tests, license reporting, release APK assembly, ABI/helper packaging checks, and verification of the original Android release certificate.
+            - This release contains only five APKs, signed with the original Android release keystore; no GPG signature assets are included.
+
+            ## Source and licenses
+
+            - AXNG source at the build commit: https://github.com/${{ github.repository }}/tree/${{ inputs.source_commit }}
+            - The separately licensed tunnel-engine source is pinned to commit `84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c`: https://github.com/patterniha/Aether/tree/84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c
+            - Required third-party license and attribution notices are included in the app; the release preserves each component's applicable open-source license.
           file_glob: true
-          prerelease: true
+          draft: false
+          prerelease: false
+          make_latest: true

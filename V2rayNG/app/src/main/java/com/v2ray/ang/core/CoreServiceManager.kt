@@ -100,6 +100,14 @@ object CoreServiceManager {
             return false
         }
 
+        if (!VpnEngineLock.tryAcquire(service, VpnEngineLock.OWNER_XRAY)) {
+            val message = "FireVPN is active; stop it before starting AXNG."
+            LogUtil.w(AppConfig.TAG, "StartCore-Manager: $message")
+            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
+            NotificationManager.cancelNotification()
+            return false
+        }
+
         try {
             doStartCoreLoop(service, vpnInterface)
             return true
@@ -108,6 +116,8 @@ object CoreServiceManager {
             LogUtil.e(AppConfig.TAG, "StartCore-Manager: $message", e)
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
             NotificationManager.cancelNotification()
+            // The owning VPN/proxy/root service now runs its normal stop path. Keep the lock
+            // until that path stops any partially started core and finishes root cleanup.
             return false
         }
     }
@@ -130,6 +140,9 @@ object CoreServiceManager {
         val guid = MmkvManager.getSelectServer() ?: error("No server selected")
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
 
+        if (config.configType == com.v2ray.ang.enums.EConfigType.AETHER) {
+            AetherRunner.start(service, config)
+        }
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
         val result = CoreConfigManager.getV2rayConfig(service, guid)
         LogUtil.d(AppConfig.TAG, result.content)
@@ -189,22 +202,38 @@ object CoreServiceManager {
      * Unregisters broadcast receivers, stops notifications, and shuts down plugins.
      * @return True if the core was stopped successfully, false otherwise.
      */
-    fun stopCoreLoop(): Boolean {
+    fun stopCoreLoop(onNativeStopComplete: (() -> Unit)? = null): Boolean {
+        AetherRunner.stop()
         connectionTestScope.coroutineContext.cancelChildren()
-        val service = getService() ?: return false
+        val service = getService()
+        if (service == null && onNativeStopComplete == null) return false
 
         networkMonitor?.unregister()
         networkMonitor = null
         currentVpnInterface = null
 
-        if (isRunning()) {
+        val coreWasRunning = isRunning()
+        if (coreWasRunning || onNativeStopComplete != null) {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    coreController.stopLoop()
+                    if (coreWasRunning) {
+                        coreController.stopLoop()
+                    }
                 } catch (e: Exception) {
                     LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to stop V2Ray loop", e)
+                } finally {
+                    try {
+                        onNativeStopComplete?.invoke()
+                    } catch (e: Exception) {
+                        LogUtil.e(AppConfig.TAG, "Root mode: failed post-stop cleanup for native core", e)
+                    }
+                    if (!coreWasRunning || !coreController.isRunning) {
+                        VpnEngineLock.release(VpnEngineLock.OWNER_XRAY)
+                    }
                 }
             }
+        } else {
+            VpnEngineLock.release(VpnEngineLock.OWNER_XRAY)
         }
 
         // Close existing browser dialer
@@ -214,16 +243,18 @@ object CoreServiceManager {
             browserDialer = null
         }
 
-        MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_STOP_SUCCESS, "")
-        NotificationManager.cancelNotification()
+        if (service != null) {
+            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_STOP_SUCCESS, "")
+            NotificationManager.cancelNotification()
 
-        try {
-            service.unregisterReceiver(mMsgReceive)
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to unregister receiver", e)
+            try {
+                service.unregisterReceiver(mMsgReceive)
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to unregister receiver", e)
+            }
         }
 
-        return true
+        return service != null
     }
 
     /**

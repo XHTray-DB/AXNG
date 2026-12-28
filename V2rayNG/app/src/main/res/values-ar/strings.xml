@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">v2rayNG</string>
+    <string name="app_name" translatable="false">AXNG</string>
     <string name="app_widget_name">التبديل</string>
     <string name="app_tile_name">التبديل</string>
     <string name="app_tile_first_use">أول استخدام لهذه الميزة، يرجى استخدام التطبيق لإضافة خادم</string>
@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">اسحب لأسفل للتحديث!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">خدمة v2rayNG</string>
+    <string name="notification_channel_service">خدمة AXNG</string>
     <string name="notification_channel_subscription_updates">تحديثات الاشتراكات</string>
     <string name="notification_channel_connection_checks">فحوص الاتصال</string>
     <string name="notification_action_stop_v2ray">إيقاف</string>
@@ -151,7 +151,7 @@
     <string name="server_lab_pinned_ca256">بصمة الشهادة (SHA-256)</string>
     <string name="server_lab_browser_dialer">تمكين Browser Dialer</string>
     <string name="server_lab_browser_dialer_tip">يدعم فقط اتصالات xhttp (packet-up) وws الصادرة؛ قد يتم تجاهل الإعدادات المتعلقة بـ TLS أو قد تتعارض</string>
-    <string name="toast_allow_insecure_deprecated">تستخدم العقدة الحالية اتصالاً غير مشفر. قد تتمكن تجهيزات الشبكة الوسيطة الخاضعة لسيطرة حكومات استبدادية من الاطلاع مباشرةً على اتصالاتك.\nلأسباب أمنية، لا يمكن الاتصال بهذه العقد عبر نواة Xray الإصدار 26.2.6 أو أحدث.\nإذا كانت العقدة من إعدادك، ففعّل تشفيراً آمناً مثل TLS أو ثبّت بصمة الشهادة pinnedCA256.\nإذا كانت العقدة تابعة لمزوّد خدمة، فتواصل معه لإكمال الترقية التقنية. إذا رفض المزوّد التعاون، فنوصي بالانتقال إلى مزوّد يهتم أكثر بأمان المستخدمين.\nلمزيد من المعلومات، تفضل بزيارة https://github.com/2dust/v2rayN/discussions/9460</string>
+    <string name="toast_allow_insecure_deprecated">تستخدم العقدة الحالية اتصالاً غير مشفر. قد تتمكن تجهيزات الشبكة الوسيطة الخاضعة لسيطرة حكومات استبدادية من الاطلاع مباشرةً على اتصالاتك.\nلأسباب أمنية، لا يمكن الاتصال بهذه العقد عبر نواة Xray الإصدار 26.2.6 أو أحدث.\nإذا كانت العقدة من إعدادك، ففعّل تشفيراً آمناً مثل TLS أو ثبّت بصمة الشهادة pinnedCA256.\nإذا كانت العقدة تابعة لمزوّد خدمة، فتواصل معه لإكمال الترقية التقنية. إذا رفض المزوّد التعاون، فنوصي بالانتقال إلى مزوّد يهتم أكثر بأمان المستخدمين.</string>
     <string name="pinned_ca256_action_fetch">جلب بصمة الشهادة</string>
     <string name="toast_fetch_cert_sha256_success">تم جلب بصمة الشهادة بنجاح</string>
     <string name="toast_fetch_cert_sha256_failed">فشل جلب بصمة الشهادة</string>
@@ -609,6 +609,34 @@
     <string name="sub_info_open_support">فتح رابط الدعم</string>
     <string name="sub_info_open_page">فتح صفحة معلومات الاشتراك</string>
     <string name="sub_info_unlimited">غير محدود</string>
+
+    <string name="main_subscription_used">المستخدم</string>
+    <string name="main_subscription_expires">ينتهي في: %1$s</string>
+    <string name="main_quick_settings">الإعدادات السريعة</string>
+    <string name="main_invalid_final_mask">أدخل كائن JSON صالحًا لـ finalMask.</string>
+    <string name="main_delete_selected_confirmation">هل تريد حذف %1$d من التكوينات المحددة؟</string>
+    <string name="main_copy_selected">نسخ التكوينات المحددة</string>
+    <string name="main_selected_count">%1$d محدد</string>
+    <string name="main_real_delay_short">اختبار الاتصال الحقيقي</string>
+    <string name="main_reorder_selected_servers">إعادة ترتيب الخوادم المحددة</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">طريقة الاتصال</string>
+    <string name="main_home_select_xray_server">اختيار خادم Xray</string>
+    <string name="main_home_open_firevpn_servers">فتح إعدادات خوادم FireVPN</string>
+    <string name="main_home_all_servers">كل الخوادم</string>
+    <string name="main_home_latency">زمن الاستجابة</string>
+    <string name="main_home_ip">IP</string>
+    <string name="main_home_tap_to_test">اضغط للاختبار</string>
+    <string name="main_home_testing">جارٍ الاختبار…</string>
+    <string name="main_home_failed">فشل</string>
+    <string name="main_home_checking">جارٍ التحقق…</string>
+    <string name="main_home_no_server_selected">لم يتم اختيار خادم</string>
+    <string name="main_home_connect">اتصال</string>
+    <string name="main_home_connecting">جارٍ الاتصال…</string>
+    <string name="main_home_disconnect">قطع الاتصال</string>
+    <string name="main_home_switch_to">التبديل إلى %1$s</string>
+    <string name="main_home_xray_starting">جارٍ بدء Xray…</string>
+    <string name="main_home_firevpn_starting">جارٍ بدء FireVPN…</string>
 
     <string name="action_exit">خروج</string>
     <string name="action_back">رجوع</string>

@@ -9,9 +9,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.PermissionType
@@ -29,6 +32,7 @@ import com.v2ray.ang.ui.mobile.SettingsActivity
 import com.v2ray.ang.ui.mobile.SubSettingActivity
 import com.v2ray.ang.ui.mobile.UserAssetActivity
 import com.v2ray.ang.ui.mobile.base.HelperBaseComponentActivity
+import com.v2ray.ang.ui.mobile.main.component.MainConnectionEngine
 import com.v2ray.ang.ui.mobile.main.component.MainDestination
 import com.v2ray.ang.ui.mobile.main.component.MainScreen
 import com.v2ray.ang.ui.mobile.server.ProfileEditorResult
@@ -37,6 +41,7 @@ import com.v2ray.ang.ui.mobile.server.ServerGroupActivity
 import com.v2ray.ang.ui.mobile.server.ServerHttpActivity
 import com.v2ray.ang.ui.mobile.server.ServerHysteria2Activity
 import com.v2ray.ang.ui.mobile.server.ServerMasqueActivity
+import com.v2ray.ang.ui.mobile.server.ServerAetherActivity
 import com.v2ray.ang.ui.mobile.server.ServerProxyChainActivity
 import com.v2ray.ang.ui.mobile.server.ServerShadowsocksActivity
 import com.v2ray.ang.ui.mobile.server.ServerSocksActivity
@@ -48,6 +53,9 @@ import com.v2ray.ang.util.Base64Util
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.MainViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 open class MainActivity : HelperBaseComponentActivity() {
 
@@ -62,6 +70,12 @@ open class MainActivity : HelperBaseComponentActivity() {
     private val requestVpnPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (it.resultCode == RESULT_OK) startV2Ray()
+            else mainViewModel.setConnectionStartPending(false)
+        }
+
+    private val requestFireVpnPermission =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            if (it.resultCode == RESULT_OK) startFireVpn()
         }
 
     private val profileEditorLauncher =
@@ -124,7 +138,15 @@ open class MainActivity : HelperBaseComponentActivity() {
         onAction: (MainAction) -> Unit,
         onNavigate: (MainDestination) -> Unit
     ) {
-        MainScreen(mainViewModel, onAction, onNavigate)
+        MainScreen(
+            mainViewModel,
+            onAction,
+            onNavigate,
+            ::prepareFireVpn,
+            ::connectFireVpn,
+            ::disconnectFireVpn,
+            ::toggleConnection,
+        )
     }
 
     private fun handleMainAction(action: MainAction) {
@@ -173,7 +195,59 @@ open class MainActivity : HelperBaseComponentActivity() {
         if (mainViewModel.uiState.value.isRunning) {
             LauncherManager.stopService(this)
         } else {
+            mainViewModel.setConnectionStartPending(true)
             requestServiceStart()
+        }
+    }
+
+    private fun toggleConnection(engine: MainConnectionEngine) {
+        when (engine) {
+            MainConnectionEngine.FIREVPN -> {
+                val state = FireVpnVpnService.readPersistedState(this)
+                when (state) {
+                    FireVpnVpnService.STATE_CONNECTED,
+                    FireVpnVpnService.STATE_CONNECTING,
+                    FireVpnVpnService.STATE_STARTING,
+                    -> disconnectFireVpn()
+                    FireVpnVpnService.STATE_STOPPING -> Unit
+                    else -> connectFireVpn()
+                }
+            }
+
+            MainConnectionEngine.XRAY -> lifecycleScope.launch {
+                val currentState = mainViewModel.uiState.value
+                if (currentState.isStartingConnection) return@launch
+                if (currentState.isRunning) {
+                    LauncherManager.stopService(this@MainActivity)
+                    return@launch
+                }
+                mainViewModel.setConnectionStartPending(true)
+                if (FireVpnVpnService.readPersistedState(this@MainActivity) != FireVpnVpnService.STATE_STOPPED) {
+                    runCatching {
+                        ContextCompat.startForegroundService(
+                            this@MainActivity,
+                            Intent(this@MainActivity, FireVpnVpnService::class.java)
+                                .setAction(FireVpnVpnService.ACTION_STOP),
+                        )
+                    }.onFailure {
+                        mainViewModel.setConnectionStartPending(false)
+                        toast(it.message ?: "FireVPN could not be stopped")
+                        return@launch
+                    }
+                    val stopped = withTimeoutOrNull(15_000) {
+                        while (FireVpnVpnService.readPersistedState(this@MainActivity) != FireVpnVpnService.STATE_STOPPED) {
+                            delay(100)
+                        }
+                        true
+                    }
+                    if (stopped != true) {
+                        mainViewModel.setConnectionStartPending(false)
+                        toast("FireVPN did not stop; Xray was not started")
+                        return@launch
+                    }
+                }
+                requestServiceStart()
+            }
         }
     }
 
@@ -186,6 +260,38 @@ open class MainActivity : HelperBaseComponentActivity() {
         if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)
     }
 
+    private fun connectFireVpn() {
+        val intent = VpnService.prepare(this)
+        if (intent == null) startFireVpn() else requestFireVpnPermission.launch(intent)
+    }
+
+    private fun startFireVpn() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, FireVpnVpnService::class.java).setAction(FireVpnVpnService.ACTION_CONNECT)
+            )
+        }.onFailure { toast(it.message ?: "Could not start FireVPN") }
+    }
+
+    private fun prepareFireVpn() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, FireVpnVpnService::class.java).setAction(FireVpnVpnService.ACTION_INIT)
+            )
+        }.onFailure { toast(it.message ?: "Could not prepare FireVPN") }
+    }
+
+    private fun disconnectFireVpn() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, FireVpnVpnService::class.java).setAction(FireVpnVpnService.ACTION_STOP)
+            )
+        }.onFailure { toast(it.message ?: "Could not disconnect FireVPN") }
+    }
+
     private fun handleLayoutTestClick() {
         if (mainViewModel.uiState.value.isRunning) {
             mainViewModel.testCurrentServerRealPing()
@@ -194,6 +300,7 @@ open class MainActivity : HelperBaseComponentActivity() {
 
     private fun startV2Ray() {
         if (mainViewModel.uiState.value.selectedGuid.isNullOrEmpty()) {
+            mainViewModel.setConnectionStartPending(false)
             toast(R.string.title_file_chooser)
             return
         }
@@ -201,7 +308,11 @@ open class MainActivity : HelperBaseComponentActivity() {
         ) {
             checkAndRequestPermission(PermissionType.ACCESS_LOCAL_NETWORK) {}
         }
-        LauncherManager.startService(this)
+        runCatching { LauncherManager.startService(this) }
+            .onFailure {
+                mainViewModel.setConnectionStartPending(false)
+                toast(it.message ?: "Xray could not be started")
+            }
     }
 
     private fun importManually(createConfigType: Int) {
@@ -217,6 +328,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             EConfigType.WIREGUARD.value -> Intent(this, ServerWireguardActivity::class.java)
             EConfigType.HYSTERIA2.value -> Intent(this, ServerHysteria2Activity::class.java)
             EConfigType.MASQUE.value -> Intent(this, ServerMasqueActivity::class.java)
+            EConfigType.AETHER.value -> Intent(this, ServerAetherActivity::class.java)
             else -> Intent(this, ServerHttpActivity::class.java).apply {
                 putExtra("createConfigType", createConfigType)
             }
@@ -253,6 +365,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             EConfigType.WIREGUARD -> ServerWireguardActivity::class.java
             EConfigType.HYSTERIA2 -> ServerHysteria2Activity::class.java
             EConfigType.MASQUE -> ServerMasqueActivity::class.java
+            EConfigType.AETHER -> ServerAetherActivity::class.java
             else -> ServerHttpActivity::class.java
         }
         val intent = Intent(this, activityClass).apply {

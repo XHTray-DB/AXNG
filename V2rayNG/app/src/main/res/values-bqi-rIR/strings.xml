@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">v2rayNG</string>
+    <string name="app_name" translatable="false">AXNG</string>
     <string name="app_widget_name">آلشت</string>
     <string name="app_tile_name">آلشت</string>
     <string name="app_tile_first_use">سی کرت ٱولی و کار بوردن ای ویژیی، ٱول ز من برنومه ی سرور ازاف کۊنین</string>
@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">سی وانۊ کردن، بلگه ن بلم بکشین!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">سرویس v2rayNG</string>
+    <string name="notification_channel_service">سرویس AXNG</string>
     <string name="notification_channel_subscription_updates">ورۊ کردن اشتراکا</string>
     <string name="notification_channel_connection_checks">واجۊری منپیز</string>
     <string name="notification_action_stop_v2ray">واڌاشتن</string>
@@ -151,7 +151,7 @@
     <string name="server_lab_pinned_ca256">جا کلک گوواهی (SHA-256)</string>
     <string name="server_lab_browser_dialer">Browser Dialer ره وندن</string>
     <string name="server_lab_browser_dialer_tip">تینا خۊرۊجیا xhttp (packet-up) وو ws لادراری ابۊن؛ سامووا وابسته و TLS گاشڌ نیڌه گرؽڌه بۊن یا تداخول داشته بۊ</string>
-    <string name="toast_allow_insecure_deprecated">گره هیم سکویی منپیز رزم نگاری نوابیڌه ن و کار اگره. زؽرساختا منجا شبکه ک من کونتورول هۊکۊمتا اقتدارگرا هڌن گاشڌ ارتباتا ایسا ن موستقیمن بنیرن.\nسی دلیلا ٱمنیتی، منپیز و ای گره هایی ک وا هسته Xray نوسخه 26.2.6 وو روء تر امکووݩ پزیر نؽڌ.\nٱر گره ن خوتووݩ ره وندین، رزم نگاری ٱمنی جۊر TLS ن ره ونین یا جا کلک گوواهی pinnedCA256 ن پین کۊنین.\nٱر گره ز ارائه کون خدمات هڌ، سی ارتقای فنی بسووݩ زنگ بزݩ. ٱر ارائه کون واتووݩ هیاری نکرد، پؽشنهاڌ ابۊ و ارائه کونی ریوین ک سی ٱمنیت منتورووݩ ٱهمیت قلوه ای اده.\nسی دووسمندیا قلوه و https://github.com/2dust/v2rayN/discussions/9460 سر بزنین.</string>
+    <string name="toast_allow_insecure_deprecated">گره هیم سکویی منپیز رزم نگاری نوابیڌه ن و کار اگره. زؽرساختا منجا شبکه ک من کونتورول هۊکۊمتا اقتدارگرا هڌن گاشڌ ارتباتا ایسا ن موستقیمن بنیرن.\nسی دلیلا ٱمنیتی، منپیز و ای گره هایی ک وا هسته Xray نوسخه 26.2.6 وو روء تر امکووݩ پزیر نؽڌ.\nٱر گره ن خوتووݩ ره وندین، رزم نگاری ٱمنی جۊر TLS ن ره ونین یا جا کلک گوواهی pinnedCA256 ن پین کۊنین.\nٱر گره ز ارائه کون خدمات هڌ، سی ارتقای فنی بسووݩ زنگ بزݩ. ٱر ارائه کون واتووݩ هیاری نکرد، پؽشنهاڌ ابۊ و ارائه کونی ریوین ک سی ٱمنیت منتورووݩ ٱهمیت قلوه ای اده. سر بزنین.</string>
     <string name="pinned_ca256_action_fetch">گرؽڌن وو پور کردن جا کلک گوواهی</string>
     <string name="toast_fetch_cert_sha256_success">جا کلک گوواهی وا مووفقیت گرؽڌه وابی</string>
     <string name="toast_fetch_cert_sha256_failed">گرؽڌن جا کلک گوواهی مووفق نبی</string>
@@ -601,6 +601,34 @@
     <string name="sub_info_open_support">گۊشیڌن لینگ لادراری</string>
     <string name="sub_info_open_page">گۊشیڌن بلگه دووسمندیا اشتراک</string>
     <string name="sub_info_unlimited">بؽ هندا</string>
+
+    <string name="main_subscription_used">مصرف‌شده</string>
+    <string name="main_subscription_expires">انقضا: %1$s</string>
+    <string name="main_quick_settings">تنظیمات سریع</string>
+    <string name="main_invalid_final_mask">یک شیء JSON معتبر برای finalMask وارد کنید.</string>
+    <string name="main_delete_selected_confirmation">%1$d کانفیگ انتخاب‌شده حذف شود؟</string>
+    <string name="main_copy_selected">کپی کانفیگ‌های انتخاب‌شده</string>
+    <string name="main_selected_count">%1$d مورد انتخاب‌شده</string>
+    <string name="main_real_delay_short">پینگ واقعی</string>
+    <string name="main_reorder_selected_servers">مرتب‌سازی دوبارهٔ سرورهای انتخاب‌شده</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">روش اتصال</string>
+    <string name="main_home_select_xray_server">انتخاب سرور Xray</string>
+    <string name="main_home_open_firevpn_servers">باز کردن تنظیمات سرور FireVPN</string>
+    <string name="main_home_all_servers">همهٔ سرورها</string>
+    <string name="main_home_latency">تأخیر</string>
+    <string name="main_home_ip">IP</string>
+    <string name="main_home_tap_to_test">برای آزمایش لمس کنید</string>
+    <string name="main_home_testing">در حال آزمایش…</string>
+    <string name="main_home_failed">ناموفق</string>
+    <string name="main_home_checking">در حال بررسی…</string>
+    <string name="main_home_no_server_selected">سروری انتخاب نشده</string>
+    <string name="main_home_connect">اتصال</string>
+    <string name="main_home_connecting">در حال اتصال…</string>
+    <string name="main_home_disconnect">قطع اتصال</string>
+    <string name="main_home_switch_to">تغییر به %1$s</string>
+    <string name="main_home_xray_starting">Xray در حال راه‌اندازی…</string>
+    <string name="main_home_firevpn_starting">FireVPN در حال راه‌اندازی…</string>
 
     <string name="action_exit">و در زیڌن</string>
     <string name="action_back">وورگشتن</string>

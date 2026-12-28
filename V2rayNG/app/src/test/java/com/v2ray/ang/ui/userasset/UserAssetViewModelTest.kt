@@ -22,7 +22,7 @@ class UserAssetViewModelTest {
         val first = viewModel.buildAssetList(null, "first/source")
         val reloaded = viewModel.buildAssetList(emptyList(), "second/source")
 
-        assertEquals(3, first.size)
+        assertEquals(4, first.size)
         assertEquals(first.size, first.map { it.guid }.distinct().size)
         assertEquals(first.map { it.guid }, reloaded.map { it.guid })
         assertTrue(reloaded.all { it.assetUrl.locked == true })
@@ -30,27 +30,33 @@ class UserAssetViewModelTest {
             AppConfig.GEOIP_ONLY_CN_PRIVATE_URL,
             reloaded.single { it.assetUrl.remarks == AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT }.assetUrl.url,
         )
+        assertEquals(
+            AppConfig.IRAN_DAT_URL,
+            reloaded.single { it.assetUrl.remarks == AppConfig.IRAN_DAT }.assetUrl.url,
+        )
     }
 
     @Test
     fun savedAssetKeepsItsIdentityAndReplacesMatchingBuiltIn() {
         val saved = AssetUrlCache("saved-guid", AssetUrlItem(AppConfig.GEOSITE_DAT, "https://example.invalid/geosite.dat"))
         val custom = AssetUrlCache("custom-guid", AssetUrlItem("custom.dat", "file"))
+        val customIran = AssetUrlCache("custom-iran-guid", AssetUrlItem(AppConfig.IRAN_DAT, "https://example.invalid/iran.dat"))
         val builtIns = viewModel.buildAssetList(emptyList(), "source")
-        val rows = viewModel.buildAssetList(listOf(saved, custom), "source")
+        val rows = viewModel.buildAssetList(listOf(saved, custom, customIran), "source")
 
-        assertEquals(4, rows.size)
+        assertEquals(5, rows.size)
         assertEquals(saved, rows.single { it.assetUrl.remarks == saved.assetUrl.remarks })
         assertEquals(custom, rows.single { it.guid == custom.guid })
+        assertEquals(customIran, rows.single { it.guid == customIran.guid })
         assertEquals(
-            builtIns.filter { it.assetUrl.remarks != AppConfig.GEOSITE_DAT }.map { it.guid },
+            builtIns.filter { it.assetUrl.remarks !in setOf(AppConfig.GEOSITE_DAT, AppConfig.IRAN_DAT) }.map { it.guid },
             rows.filter { it.assetUrl.locked == true }.map { it.guid },
         )
     }
 
     @Test
     fun replaceAssetFileMovesTempFileIntoPlace() {
-        val dir = Files.createTempDirectory("v2rayng-asset-").toFile()
+        val dir = Files.createTempDirectory("axng-asset-").toFile()
         try {
             val temp = File(dir, "asset_temp").apply { writeText("new") }
             val target = File(dir, "asset")
@@ -65,7 +71,7 @@ class UserAssetViewModelTest {
 
     @Test
     fun replaceAssetFileReportsFailureAndRemovesTempFile() {
-        val dir = Files.createTempDirectory("v2rayng-asset-").toFile()
+        val dir = Files.createTempDirectory("axng-asset-").toFile()
         try {
             val temp = File(dir, "asset_temp").apply { writeText("new") }
             val target = File(File(dir, "missing"), "asset")
@@ -80,7 +86,7 @@ class UserAssetViewModelTest {
 
     @Test
     fun downloadGeoFilesUpdatesDownloadingItemStateAndResets() {
-        val dir = Files.createTempDirectory("v2rayng-asset-test-").toFile()
+        val dir = Files.createTempDirectory("axng-asset-test-").toFile()
         try {
             val progressItems = mutableListOf<String>()
             val downloadingStates = mutableListOf<String?>()

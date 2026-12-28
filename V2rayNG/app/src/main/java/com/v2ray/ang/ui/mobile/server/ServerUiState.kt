@@ -66,6 +66,11 @@ class ServerUiState(
     xdriveSecrets: String = "",
     xdriveExtra: String = "",
     finalMask: String = "",
+    dialMode: String = "",
+    tcpUserTimeout: String = "",
+    aetherExitNode: String = "",
+    coreExtra: String = "",
+    aetherConfig: String = "",
     seed: String = "",
     kcpMtu: String = "",
     kcpTti: String = "",
@@ -82,6 +87,11 @@ class ServerUiState(
     echConfigList: String = "",
     verifyPeerCertByName: String = "",
     pinnedCA256: String = "",
+    cipherSuites: String = "",
+    curvePreferences: String = "",
+    sessionResumption: Boolean = false,
+    echOutbound: String = "",
+    targetStrategy: String = "",
     isFetchingCert: Boolean = false
 ) {
     var configType by mutableStateOf(configType)
@@ -128,6 +138,15 @@ class ServerUiState(
     var xdriveSecrets by mutableStateOf(xdriveSecrets)
     var xdriveExtra by mutableStateOf(xdriveExtra)
     var finalMask by mutableStateOf(finalMask)
+    var dialMode by mutableStateOf(dialMode)
+    var tcpUserTimeout by mutableStateOf(tcpUserTimeout)
+    var aetherExitNode by mutableStateOf(aetherExitNode)
+
+    /** The tcpUserTimeout field shows only where the outbound connects over TCP. */
+    val tcpUserTimeoutApplies: Boolean
+        get() = com.v2ray.ang.core.TcpUserTimeoutRule.applies(configType, network)
+    var coreExtra by mutableStateOf(coreExtra)
+    var aetherConfig by mutableStateOf(aetherConfig)
     var seed by mutableStateOf(seed)
     var kcpMtu by mutableStateOf(kcpMtu)
     var kcpTti by mutableStateOf(kcpTti)
@@ -144,6 +163,11 @@ class ServerUiState(
     var echConfigList by mutableStateOf(echConfigList)
     var verifyPeerCertByName by mutableStateOf(verifyPeerCertByName)
     var pinnedCA256 by mutableStateOf(pinnedCA256)
+    var cipherSuites by mutableStateOf(cipherSuites)
+    var curvePreferences by mutableStateOf(curvePreferences)
+    var sessionResumption by mutableStateOf(sessionResumption)
+    var echOutbound by mutableStateOf(echOutbound)
+    var targetStrategy by mutableStateOf(targetStrategy)
     var isFetchingCert by mutableStateOf(isFetchingCert)
 
     var isRemarksError by mutableStateOf(false)
@@ -213,6 +237,11 @@ class ServerUiState(
             xdriveSecrets = if (isXdrive) xdriveSecrets.nullIfBlank() else null,
             xdriveExtra = if (isXdrive) xdriveExtra.nullIfBlank() else null,
             finalMask = finalMask.nullIfBlank(),
+            dialMode = dialMode.nullIfBlank(),
+            tcpUserTimeout = com.v2ray.ang.core.TcpUserTimeoutRule.parse(tcpUserTimeout),
+            aetherExitNode = aetherExitNode.nullIfBlank(),
+            coreExtra = coreExtra.nullIfBlank(),
+            aetherConfig = aetherConfig.nullIfBlank(),
             seed = seed.nullIfBlank(),
             kcpMtu = kcpMtu.toIntOrNull(),
             kcpTti = kcpTti.toIntOrNull(),
@@ -231,7 +260,12 @@ class ServerUiState(
             mldsa65Verify = mldsa65Verify,
             echConfigList = echConfigList,
             verifyPeerCertByName = verifyPeerCertByName,
-            pinnedCA256 = pinnedCA256
+            pinnedCA256 = pinnedCA256,
+            cipherSuites = cipherSuites.nullIfBlank(),
+            curvePreferences = curvePreferences.nullIfBlank(),
+            sessionResumption = sessionResumption.takeIf { it },
+            echOutbound = echOutbound.nullIfBlank(),
+            targetStrategy = targetStrategy.nullIfBlank()
         )
     }
 
@@ -295,6 +329,11 @@ class ServerUiState(
                 xdriveSecrets = initialConfig.xdriveSecrets ?: "",
                 xdriveExtra = initialConfig.xdriveExtra ?: "",
                 finalMask = initialConfig.finalMask ?: "",
+                dialMode = initialConfig.dialMode ?: "",
+                tcpUserTimeout = initialConfig.tcpUserTimeout?.takeIf { it > 0 }?.toString() ?: "",
+                aetherExitNode = initialConfig.aetherExitNode ?: "",
+                coreExtra = initialConfig.coreExtra ?: "",
+                aetherConfig = initialConfig.aetherConfig ?: "",
                 seed = initialConfig.seed ?: "",
                 kcpMtu = initialConfig.kcpMtu?.toString() ?: "",
                 kcpTti = initialConfig.kcpTti?.toString() ?: "",
@@ -310,7 +349,12 @@ class ServerUiState(
                 mldsa65Verify = initialConfig.mldsa65Verify ?: "",
                 echConfigList = initialConfig.echConfigList ?: "",
                 verifyPeerCertByName = initialConfig.verifyPeerCertByName ?: "",
-                pinnedCA256 = initialConfig.pinnedCA256 ?: ""
+                pinnedCA256 = initialConfig.pinnedCA256 ?: "",
+                cipherSuites = initialConfig.cipherSuites ?: "",
+                curvePreferences = initialConfig.curvePreferences ?: "",
+                sessionResumption = initialConfig.sessionResumption == true,
+                echOutbound = initialConfig.echOutbound ?: "",
+                targetStrategy = initialConfig.targetStrategy ?: ""
             )
 
         fun from(

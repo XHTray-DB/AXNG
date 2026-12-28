@@ -140,6 +140,7 @@ class ServerMasqueActivity : BaseServerActivity() {
             state.finalMask,
             { state.finalMask = it }
         )
+        CoreExtraFields(state.coreExtra) { state.coreExtra = it }
     }
 
     private companion object {

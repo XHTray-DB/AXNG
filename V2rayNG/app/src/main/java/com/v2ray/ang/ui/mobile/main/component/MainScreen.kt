@@ -1,5 +1,9 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -7,14 +11,19 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,37 +38,199 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.R
+import com.v2ray.ang.firevpn.FireVpnDashboardApi
+import com.v2ray.ang.firevpn.FireVpnHomeStatus
+import com.v2ray.ang.firevpn.FireVpnVpnService
+import com.v2ray.ang.firevpn.isValidFireVpnDashboardAddress
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
 import com.v2ray.ang.ui.mobile.compose.QRCodeDialog
 import com.v2ray.ang.ui.mobile.compose.SubscriptionUpdateDialog
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.vm.MainViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MainScreen(
     mainViewModel: MainViewModel,
     onAction: (MainAction) -> Unit,
     onNavigate: (MainDestination) -> Unit,
+    onFireVpnPrepare: () -> Unit,
+    onFireVpnConnect: () -> Unit,
+    onFireVpnDisconnect: () -> Unit,
+    onToggleConnection: (MainConnectionEngine) -> Unit,
 ) {
+    val context = LocalContext.current
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val groups = uiState.groups
     val isLoading by mainViewModel.isLoading.collectAsStateWithLifecycle()
     val isRunning = uiState.isRunning
+    val speed by mainViewModel.speed.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(MAIN_TAB_HOME) }
+    var fireVpnState by remember(context) {
+        mutableStateOf(FireVpnVpnService.readPersistedState(context))
+    }
+    var fireVpnAddress by remember(context) {
+        mutableStateOf(FireVpnVpnService.readPersistedDashboardAddress(context))
+    }
+    var fireVpnHomeStatus by remember(context) { mutableStateOf<FireVpnHomeStatus?>(null) }
+    var fireVpnTestRunning by remember(context) { mutableStateOf(false) }
+    var fireVpnTestFailed by remember(context) { mutableStateOf(false) }
+    var fireVpnTestReturned by remember(context) { mutableStateOf(false) }
+    var selectedEngine by rememberSaveable {
+        mutableStateOf(mainConnectionEngineFromPreference(MmkvManager.decodeSettingsString(AppConfig.PREF_CONNECTION_ENGINE)))
+    }
+    var fireVpnConnectRequested by remember { mutableStateOf(false) }
+    var openFireVpnServersRequest by remember { mutableStateOf(false) }
+    var showWelcome by remember {
+        mutableStateOf(!MmkvManager.decodeSettingsBool("pref_axng_welcome_seen"))
+    }
     val displayText = mainViewModel.formatStatus(uiState.status)
     val selectedGuid = uiState.selectedGuid
     val doubleColumnDisplay = uiState.doubleColumnDisplay
     val confirmRemove = uiState.confirmRemove
     val shareQRCodeBitmap = uiState.shareQRCodeBitmap
+    var selectedServerGuids by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
+    var quickSettingsTarget by remember { mutableStateOf<Pair<String, ProfileItem>?>(null) }
+    val selectedGroupServersFlow = remember(uiState.selectedGroupId, mainViewModel) {
+        mainViewModel.serversForGroup(uiState.selectedGroupId)
+    }
+    val selectedGroupServers by selectedGroupServersFlow.collectAsStateWithLifecycle()
+    val deletableSelectedCount = selectedServerGuids.count { guid ->
+        guid != selectedGuid && selectedGroupServers.any { it.guid == guid }
+    }
+
+    LaunchedEffect(uiState.selectedGroupId) {
+        selectedServerGuids = emptySet()
+    }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                if (intent.action == FireVpnVpnService.ACTION_STATE) {
+                    val nextState = intent.getStringExtra(FireVpnVpnService.EXTRA_STATE)
+                        ?: FireVpnVpnService.readPersistedState(context)
+                    val previousState = fireVpnState
+                    fireVpnState = nextState
+                    if (nextState == FireVpnVpnService.STATE_CONNECTED && previousState != nextState) {
+                        fireVpnTestReturned = false
+                        fireVpnTestFailed = false
+                    } else if (nextState != FireVpnVpnService.STATE_CONNECTED &&
+                        (previousState == FireVpnVpnService.STATE_CONNECTED ||
+                            nextState == FireVpnVpnService.STATE_STOPPED ||
+                            nextState == FireVpnVpnService.STATE_ERROR ||
+                            nextState == FireVpnVpnService.STATE_STARTING)
+                    ) {
+                        fireVpnTestReturned = false
+                        fireVpnTestFailed = false
+                        fireVpnTestRunning = false
+                    }
+                    if (nextState != FireVpnVpnService.STATE_CONNECTED) fireVpnHomeStatus = null
+                    fireVpnAddress = if (nextState == FireVpnVpnService.STATE_STOPPED ||
+                        nextState == FireVpnVpnService.STATE_STARTING
+                    ) {
+                        ""
+                    } else {
+                        intent.getStringExtra(FireVpnVpnService.EXTRA_ADDRESS).orEmpty()
+                    }
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(FireVpnVpnService.ACTION_STATE),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+
+    LaunchedEffect(fireVpnState, fireVpnAddress, tab) {
+        if (fireVpnState != FireVpnVpnService.STATE_CONNECTED ||
+            !isValidFireVpnDashboardAddress(fireVpnAddress)
+        ) {
+            fireVpnHomeStatus = null
+            return@LaunchedEffect
+        }
+        if (tab != MAIN_TAB_HOME) return@LaunchedEffect
+        val requestedAddress = fireVpnAddress
+        while (isActive) {
+            val currentStatus = withContext(Dispatchers.IO) {
+                runCatching { FireVpnDashboardApi(context, requestedAddress).loadHomeStatus() }.getOrNull()
+            }
+            if (fireVpnState != FireVpnVpnService.STATE_CONNECTED || fireVpnAddress != requestedAddress) {
+                return@LaunchedEffect
+            }
+            if (currentStatus != null) {
+                val previousTest = fireVpnHomeStatus?.lastConnectionTest
+                val receivedTest = currentStatus.lastConnectionTest
+                fireVpnHomeStatus = if (
+                    previousTest != null &&
+                    (receivedTest == null ||
+                        (previousTest.atMillis ?: Long.MIN_VALUE) > (receivedTest.atMillis ?: Long.MIN_VALUE))
+                ) {
+                    currentStatus.copy(lastConnectionTest = previousTest)
+                } else {
+                    currentStatus
+                }
+            }
+            delay(1_000)
+        }
+    }
 
     val isDarkTheme = LocalDarkTheme.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    fun requestFireVpnConnectionTest(force: Boolean = false) {
+        if (fireVpnState != FireVpnVpnService.STATE_CONNECTED || fireVpnTestRunning ||
+            (!force && fireVpnTestReturned)
+        ) return
+        val requestedAddress = fireVpnAddress
+        if (!isValidFireVpnDashboardAddress(requestedAddress)) {
+            fireVpnTestFailed = true
+            return
+        }
+        fireVpnTestRunning = true
+        fireVpnTestFailed = false
+        scope.launch {
+            val testResult = runCatching {
+                withContext(Dispatchers.IO) {
+                    FireVpnDashboardApi(context, requestedAddress).testConnection()
+                }
+            }
+            if (fireVpnState == FireVpnVpnService.STATE_CONNECTED && fireVpnAddress == requestedAddress) {
+                testResult.onSuccess { result ->
+                    fireVpnTestReturned = true
+                    fireVpnHomeStatus = (fireVpnHomeStatus ?: FireVpnHomeStatus())
+                        .copy(lastConnectionTest = result)
+                    fireVpnTestFailed = !result.ok
+                }.onFailure {
+                    fireVpnTestFailed = true
+                }
+            }
+            fireVpnTestRunning = false
+        }
+    }
+    LaunchedEffect(fireVpnState, fireVpnAddress, fireVpnTestReturned) {
+        if (fireVpnState == FireVpnVpnService.STATE_CONNECTED && !fireVpnTestReturned) {
+            requestFireVpnConnectionTest()
+        }
+    }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     val searchQuery = uiState.searchQuery
     var showDelAllConfirm by remember { mutableStateOf(false) }
@@ -147,7 +318,37 @@ fun MainScreen(
             onDismiss = { showSubscriptionUpdateDialog = false }
         )
     }
+    if (showDeleteSelectedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteSelectedConfirm = false },
+            title = { Text(stringResource(R.string.acc_delete)) },
+            text = { Text(stringResource(R.string.main_delete_selected_confirmation, deletableSelectedCount)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteSelectedConfirm = false
+                    mainViewModel.removeSelectedServers(selectedServerGuids)
+                    selectedServerGuids = emptySet()
+                }) { Text(stringResource(R.string.acc_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteSelectedConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+    quickSettingsTarget?.let { (guid, profile) ->
+        MainQuickSettingsDialog(
+            profile = profile,
+            onDismiss = { quickSettingsTarget = null },
+            onSave = { updated ->
+                mainViewModel.saveQuickServerSettings(guid, updated)
+                quickSettingsTarget = null
+            },
+        )
+    }
 
+    Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -174,6 +375,22 @@ fun MainScreen(
                     },
                     onSearchToggle = { show: Boolean -> showSearch = show },
                     onMenuClick = { scope.launch { drawerState.open() } },
+                    selectedCount = selectedServerGuids.size,
+                    onClearSelection = { selectedServerGuids = emptySet() },
+                    onSelectionAction = { action ->
+                        when (action) {
+                            MainSelectionAction.Copy -> {
+                                mainViewModel.copySelectedServers(selectedServerGuids)
+                                selectedServerGuids = emptySet()
+                            }
+                            MainSelectionAction.Delete -> {
+                                if (deletableSelectedCount > 0) showDeleteSelectedConfirm = true
+                                else mainViewModel.removeSelectedServers(selectedServerGuids)
+                            }
+                            MainSelectionAction.RealPing -> mainViewModel.testSelectedServers(selectedServerGuids, onlyTcp = false)
+                            MainSelectionAction.TcpPing -> mainViewModel.testSelectedServers(selectedServerGuids, onlyTcp = true)
+                        }
+                    },
                     onAction = onAction,
                     onMoreMenuAction = { action ->
                         when (action) {
@@ -198,7 +415,7 @@ fun MainScreen(
             val bottomBarHeight = with(LocalDensity.current) { bottomBarHeightPx.toDp() }
 
             Box(Modifier.fillMaxSize()) {
-                if (groups.isNotEmpty()) {
+                if (tab == MAIN_TAB_SERVERS && groups.isNotEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -241,7 +458,20 @@ fun MainScreen(
                                 locateTarget = uiState.locateTarget,
                                 doubleColumnDisplay = doubleColumnDisplay,
                                 searchQuery = searchQuery,
+                                selectedServerGuids = selectedServerGuids,
                                 onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
+                                onToggleSelection = { guid ->
+                                    showSearch = false
+                                    selectedServerGuids = if (guid in selectedServerGuids) {
+                                        selectedServerGuids - guid
+                                    } else {
+                                        selectedServerGuids + guid
+                                    }
+                                },
+                                onTestPing = { guid, onlyTcp ->
+                                    mainViewModel.testSelectedServers(setOf(guid), onlyTcp)
+                                },
+                                onQuickSettings = { guid, profile -> quickSettingsTarget = guid to profile },
                                 onEditServer = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) },
                                 onShareServer = { guid, profile ->
                                     shareTarget = Triple(guid, profile, false)
@@ -249,7 +479,6 @@ fun MainScreen(
                                 onMoreServer = { guid, profile ->
                                     shareTarget = Triple(guid, profile, true)
                                 },
-                                onRemoveServer = removeServer,
                                 contentPadding = PaddingValues(
                                     start = 0.dp,
                                     top = 0.dp,
@@ -260,16 +489,103 @@ fun MainScreen(
                         }
                     }
                 }
-                MainBottomBar(
-                    displayText = displayText,
-                    isRunning = isRunning,
-                    isDarkTheme = isDarkTheme,
-                    onAction = onAction,
+                if (tab == MAIN_TAB_HOME) {
+                    MainHome(
+                        isRunning = isRunning,
+                        isStartingConnection = uiState.isStartingConnection,
+                        hasXrayConnectionTest = uiState.hasConnectionTest,
+                        selectedGuid = selectedGuid,
+                        serverList = selectedGroupServers,
+                        displayText = displayText,
+                        upBytesPerSec = speed.up,
+                        downBytesPerSec = speed.down,
+                        bottomInset = bottomBarHeight,
+                        fireVpnState = fireVpnState,
+                        fireVpnHomeStatus = fireVpnHomeStatus,
+                        fireVpnTestRunning = fireVpnTestRunning,
+                        fireVpnTestFailed = fireVpnTestFailed,
+                        fireVpnTestReturned = fireVpnTestReturned,
+                        fireVpnConnectRequested = fireVpnConnectRequested,
+                        selectedEngine = selectedEngine,
+                        onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
+                        onSelectEngine = { engine ->
+                            selectedEngine = engine
+                            MmkvManager.encodeSettings(AppConfig.PREF_CONNECTION_ENGINE, engine.preferenceValue)
+                        },
+                        onToggle = onToggle@{
+                            if (uiState.isStartingConnection) return@onToggle
+                            if (selectedEngine == MainConnectionEngine.FIREVPN &&
+                                !mainConnectionEngineIsActive(selectedEngine, isRunning, fireVpnState)
+                            ) {
+                                fireVpnConnectRequested = true
+                            } else {
+                                onToggleConnection(selectedEngine)
+                            }
+                        },
+                        onTest = {
+                            when {
+                                fireVpnState == FireVpnVpnService.STATE_CONNECTED -> {
+                                    requestFireVpnConnectionTest(force = true)
+                                }
+                                isRunning -> onAction(MainAction.TestCurrentServer)
+                            }
+                        },
+                        onOpenServers = {
+                            val activeEngine = when {
+                                mainConnectionEngineIsActive(MainConnectionEngine.FIREVPN, isRunning, fireVpnState) ->
+                                    MainConnectionEngine.FIREVPN
+                                mainConnectionEngineIsActive(MainConnectionEngine.XRAY, isRunning, fireVpnState) ->
+                                    MainConnectionEngine.XRAY
+                                else -> selectedEngine
+                            }
+                            tab = if (activeEngine == MainConnectionEngine.XRAY) MAIN_TAB_SERVERS else MAIN_TAB_FIREVPN
+                        },
+                        onOpenFireVpnServers = {
+                            openFireVpnServersRequest = true
+                            tab = MAIN_TAB_FIREVPN
+                        },
+                        modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
+                    )
+                }
+                if (tab == MAIN_TAB_FIREVPN || fireVpnConnectRequested) {
+                    val isFireVpnVisible = tab == MAIN_TAB_FIREVPN
+                    FireVpnTab(
+                        state = fireVpnState,
+                        address = fireVpnAddress,
+                        isXrayRunning = isRunning,
+                        onPrepare = onFireVpnPrepare,
+                        onConnect = onFireVpnConnect,
+                        onDisconnect = onFireVpnDisconnect,
+                        bottomInset = bottomBarHeight,
+                        connectRequest = fireVpnConnectRequested,
+                        onConnectRequestConsumed = { fireVpnConnectRequested = false },
+                        openServerSelectionRequest = openFireVpnServersRequest,
+                        onServerSelectionRequestConsumed = { openFireVpnServersRequest = false },
+                        onBringIntoView = { tab = MAIN_TAB_FIREVPN },
+                        onReturnHome = { tab = MAIN_TAB_HOME },
+                        modifier = if (isFireVpnVisible) {
+                            Modifier.padding(top = innerPadding.calculateTopPadding())
+                        } else {
+                            Modifier.size(0.dp)
+                        }
+                    )
+                }
+                MainNavBar(
+                    selectedTab = tab,
+                    onSelectTab = { tab = it },
+                    onNavigate = onNavigate,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .onSizeChanged { bottomBarHeightPx = it.height }
                 )
             }
         }
+    }
+    if (showWelcome) {
+        MainWelcome(onStart = {
+            MmkvManager.encodeSettings("pref_axng_welcome_seen", true)
+            showWelcome = false
+        })
+    }
     }
 }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">v2rayNG</string>
+    <string name="app_name" translatable="false">AXNG</string>
     <string name="app_widget_name">تعویض</string>
     <string name="app_tile_name">تعویض</string>
     <string name="app_tile_first_use">برای اولین استفاده از این قابلیت، لطفاً ابتدا از داخل برنامه یک سرور اضافه کنید</string>
@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">برای بروزرسانی، صفحه را به پایین بکشید!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">سرویس v2rayNG</string>
+    <string name="notification_channel_service">سرویس AXNG</string>
     <string name="notification_channel_subscription_updates">به‌روزرسانی اشتراک‌ها</string>
     <string name="notification_channel_connection_checks">بررسی اتصال</string>
     <string name="notification_action_stop_v2ray">توقف</string>
@@ -151,7 +151,7 @@
     <string name="server_lab_pinned_ca256">اثر انگشت گواهی (SHA-256)</string>
     <string name="server_lab_browser_dialer">فعال‌سازی Browser Dialer</string>
     <string name="server_lab_browser_dialer_tip">فقط خروجی‌های xhttp (packet-up) و ws پشتیبانی می‌شوند؛ تنظیمات مرتبط با TLS ممکن است نادیده گرفته شوند یا تداخل داشته باشند</string>
-    <string name="toast_allow_insecure_deprecated">گره فعلی از اتصال رمزنگاری‌نشده استفاده می‌کند. زیرساخت‌های واسط شبکه که در کنترل حکومت‌های اقتدارگرا هستند ممکن است ارتباطات شما را مستقیماً مشاهده کنند.\nبه‌دلایل امنیتی، اتصال به چنین گره‌هایی با هسته Xray نسخه 26.2.6 و بالاتر امکان‌پذیر نیست.\nاگر گره را خودتان راه‌اندازی کرده‌اید، رمزنگاری امنی مانند TLS را فعال کنید یا اثر انگشت گواهی pinnedCA256 را پین کنید.\nاگر گره متعلق به ارائه‌دهنده خدمات است، برای ارتقای فنی با آن‌ها تماس بگیرید. اگر ارائه‌دهنده همکاری نمی‌کند، توصیه می‌شود به ارائه‌دهنده‌ای بروید که برای امنیت کاربران اهمیت بیشتری قائل است.\nبرای اطلاعات بیشتر به https://github.com/2dust/v2rayN/discussions/9460 مراجعه کنید</string>
+    <string name="toast_allow_insecure_deprecated">گره فعلی از اتصال رمزنگاری‌نشده استفاده می‌کند. زیرساخت‌های واسط شبکه که در کنترل حکومت‌های اقتدارگرا هستند ممکن است ارتباطات شما را مستقیماً مشاهده کنند.\nبه‌دلایل امنیتی، اتصال به چنین گره‌هایی با هسته Xray نسخه 26.2.6 و بالاتر امکان‌پذیر نیست.\nاگر گره را خودتان راه‌اندازی کرده‌اید، رمزنگاری امنی مانند TLS را فعال کنید یا اثر انگشت گواهی pinnedCA256 را پین کنید.\nاگر گره متعلق به ارائه‌دهنده خدمات است، برای ارتقای فنی با آن‌ها تماس بگیرید. اگر ارائه‌دهنده همکاری نمی‌کند، توصیه می‌شود به ارائه‌دهنده‌ای بروید که برای امنیت کاربران اهمیت بیشتری قائل است. مراجعه کنید</string>
     <string name="pinned_ca256_action_fetch">دریافت اثر انگشت گواهی</string>
     <string name="toast_fetch_cert_sha256_success">اثر انگشت گواهی با موفقیت دریافت شد</string>
     <string name="toast_fetch_cert_sha256_failed">دریافت اثر انگشت گواهی ناموفق بود</string>
@@ -336,8 +336,8 @@
     <string name="title_language">زبان</string>
     <string name="title_ui_settings">تنظیمات رابط کاربری</string>
     <string name="title_pref_ui_mode_night">تنظیمات حالت رابط کاربری</string>
-    <string name="title_pref_dynamic_color">فعال‌سازی رنگ پویا</string>
-    <string name="summary_pref_dynamic_color">فقط روی اندروید ۱۲+ کار می‌کند</string>
+    <string name="title_pref_dynamic_color">رنگ پویا از سیستم</string>
+    <string name="summary_pref_dynamic_color">برای یکپارچگی تم آبی اقیانوسی غیرفعال است</string>
     <string name="title_pref_use_hev_tunnel">استفاده از Hev TUN</string>
     <string name="summary_pref_use_hev_tunnel">اگر فعال باشد، تونل VPN از hev-socks5-tunnel استفاده می‌کند؛ در غیر این صورت از xray-core استفاده خواهد شد.</string>
     <string name="title_pref_hev_tunnel_loglevel">سطح گزارش‌های Hev TUN</string>
@@ -601,6 +601,34 @@
     <string name="sub_info_open_support">باز کردن لینک پشتیبانی</string>
     <string name="sub_info_open_page">باز کردن صفحه اطلاعات اشتراک</string>
     <string name="sub_info_unlimited">نامحدود</string>
+
+    <string name="main_subscription_used">مصرف‌شده</string>
+    <string name="main_subscription_expires">انقضا: %1$s</string>
+    <string name="main_quick_settings">تنظیمات سریع</string>
+    <string name="main_invalid_final_mask">یک شیء JSON معتبر برای finalMask وارد کنید.</string>
+    <string name="main_delete_selected_confirmation">%1$d کانفیگ انتخاب‌شده حذف شود؟</string>
+    <string name="main_copy_selected">کپی کانفیگ‌های انتخاب‌شده</string>
+    <string name="main_selected_count">%1$d مورد انتخاب‌شده</string>
+    <string name="main_real_delay_short">پینگ واقعی</string>
+    <string name="main_reorder_selected_servers">مرتب‌سازی مجدد سرورهای انتخاب‌شده</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">روش اتصال</string>
+    <string name="main_home_select_xray_server">انتخاب سرور Xray</string>
+    <string name="main_home_open_firevpn_servers">باز کردن تنظیمات سرور FireVPN</string>
+    <string name="main_home_all_servers">همهٔ سرورها</string>
+    <string name="main_home_latency">تأخیر</string>
+    <string name="main_home_ip">IP</string>
+    <string name="main_home_tap_to_test">برای آزمایش لمس کنید</string>
+    <string name="main_home_testing">در حال آزمایش…</string>
+    <string name="main_home_failed">ناموفق</string>
+    <string name="main_home_checking">در حال بررسی…</string>
+    <string name="main_home_no_server_selected">سروری انتخاب نشده</string>
+    <string name="main_home_connect">اتصال</string>
+    <string name="main_home_connecting">در حال اتصال…</string>
+    <string name="main_home_disconnect">قطع اتصال</string>
+    <string name="main_home_switch_to">تغییر به %1$s</string>
+    <string name="main_home_xray_starting">Xray در حال راه‌اندازی…</string>
+    <string name="main_home_firevpn_starting">FireVPN در حال راه‌اندازی…</string>
 
     <string name="action_exit">خروج</string>
     <string name="action_back">بازگشت</string>

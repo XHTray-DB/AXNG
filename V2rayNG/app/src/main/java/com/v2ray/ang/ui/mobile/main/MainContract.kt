@@ -25,6 +25,8 @@ data class MainUiState(
     val selectedGroupId: String = "",
     val selectedGuid: String? = null,
     val isRunning: Boolean = false,
+    val isStartingConnection: Boolean = false,
+    val hasConnectionTest: Boolean = false,
     val isTesting: Boolean = false,
     val status: MainStatus = MainStatus.Disconnected,
     val searchQuery: String = "",
@@ -71,7 +73,12 @@ sealed interface MainAction {
     data class ImportBatchConfig(val configText: String) : MainAction
 
     data class LocateHandled(val target: LocateTarget) : MainAction
-    data class MoveServer(val groupId: String, val fromGuid: String, val toGuid: String) : MainAction
+    data class MoveServer(
+        val groupId: String,
+        val fromGuid: String,
+        val toGuid: String,
+        val selectedGuids: Set<String> = emptySet(),
+    ) : MainAction
     data object Exit : MainAction
 }
 
@@ -95,7 +102,7 @@ sealed class MainServiceEvent {
 
 /** Main-thread request ownership; a late reply must not complete a newer test. */
 internal class MainTestRequests {
-    data class Bulk(val id: String, val groupId: String)
+    data class Bulk(val id: String, val groupId: String, val onlyTcp: Boolean)
 
     private var current: String? = null
     var bulk: Bulk? = null
@@ -103,6 +110,8 @@ internal class MainTestRequests {
     val isTesting: Boolean get() = current != null || bulk != null
 
     fun beginCurrent(): String = UUID.randomUUID().toString().also { current = it }
+
+    fun isCurrent(id: String): Boolean = id == current
 
     fun completeCurrent(id: String): Boolean {
         if (id != current) return false
@@ -114,7 +123,8 @@ internal class MainTestRequests {
         current = null
     }
 
-    fun beginBulk(groupId: String): Bulk = Bulk(UUID.randomUUID().toString(), groupId).also { bulk = it }
+    fun beginBulk(groupId: String, onlyTcp: Boolean = false): Bulk =
+        Bulk(UUID.randomUUID().toString(), groupId, onlyTcp).also { bulk = it }
 
     fun completeBulk(id: String): Bulk? {
         val request = bulk?.takeIf { it.id == id } ?: return null
@@ -126,3 +136,28 @@ internal class MainTestRequests {
         bulk = null
     }
 }
+
+internal data class ServerTestDelays(val realPingMillis: Long, val tcpPingMillis: Long)
+
+internal fun updateServerTestDelays(
+    current: ServerTestDelays,
+    resultMillis: Long,
+    onlyTcp: Boolean,
+): ServerTestDelays = if (onlyTcp) {
+    current.copy(tcpPingMillis = resultMillis)
+} else {
+    current.copy(realPingMillis = resultMillis)
+}
+
+internal fun clearServerTestDelayForTarget(
+    current: ServerTestDelays,
+    isTarget: Boolean,
+    onlyTcp: Boolean,
+): ServerTestDelays = if (isTarget) {
+    updateServerTestDelays(current, resultMillis = 0L, onlyTcp = onlyTcp)
+} else {
+    current
+}
+
+internal fun selectServerTestTargets(availableGuids: List<String>, selectedGuids: Set<String>): List<String> =
+    availableGuids.filter { it in selectedGuids }

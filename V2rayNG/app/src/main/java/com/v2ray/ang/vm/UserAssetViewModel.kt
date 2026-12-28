@@ -39,7 +39,7 @@ internal data class UserAssetUiState(
 )
 
 class UserAssetViewModel(application: Application) : BaseViewModel(application) {
-    private val builtInGeoFiles = listOf(AppConfig.GEOSITE_DAT, AppConfig.GEOIP_DAT, AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT)
+    private val builtInGeoFiles = listOf(AppConfig.GEOSITE_DAT, AppConfig.GEOIP_DAT, AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT, AppConfig.IRAN_DAT)
 
     private val _uiState = MutableStateFlow(UserAssetUiState())
     internal val uiState: StateFlow<UserAssetUiState> = _uiState.asStateFlow()
@@ -192,12 +192,18 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
                     )
                 )
             }
-        // Force update URL for geoip-only-cn-private.dat
+        // Keep the private-IP and Iran databases on their dedicated sources.
         return (builtInItems + savedAssets).map { cache ->
             if (cache.assetUrl.remarks == AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT) {
                 cache.copy(
                     assetUrl = cache.assetUrl.copy(
                         url = AppConfig.GEOIP_ONLY_CN_PRIVATE_URL
+                    )
+                )
+            } else if (cache.guid == "builtin:${AppConfig.IRAN_DAT}") {
+                cache.copy(
+                    assetUrl = cache.assetUrl.copy(
+                        url = AppConfig.IRAN_DAT_URL
                     )
                 )
             } else {

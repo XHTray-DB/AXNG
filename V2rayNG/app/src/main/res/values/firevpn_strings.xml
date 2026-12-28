@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="firevpn_name">FireVPN</string>
+    <string name="firevpn_service_title">FireVPN</string>
+    <string name="firevpn_service_ready">Dashboard ready</string>
+    <string name="firevpn_service_connected">VPN connected</string>
+</resources>

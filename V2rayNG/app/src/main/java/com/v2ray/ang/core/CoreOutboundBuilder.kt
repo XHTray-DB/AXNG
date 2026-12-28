@@ -10,6 +10,7 @@ import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.extension.nullIfBlank
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
@@ -32,23 +33,36 @@ object CoreOutboundBuilder {
             EConfigType.WIREGUARD -> toOutboundWireguard(profileItem)
             EConfigType.HYSTERIA2 -> toOutboundHysteria2(profileItem)
             EConfigType.MASQUE -> toOutboundMasque(profileItem)
+            EConfigType.AETHER -> toOutboundAether(profileItem)
             EConfigType.HTTP -> toOutboundHttp(profileItem)
             else -> null
         }
 
         outbound ?: return null
-        val ret = updateOutboundWithGlobalSettings(outbound, profileItem)
+        // An Aether profile's outbound only reaches the local Aether proxy; its dialMode goes to the exit-node.
+        if (profileItem.configType != EConfigType.AETHER) {
+            applyDialMode(outbound, profileItem.dialMode)
+            applyTcpUserTimeout(outbound, TcpUserTimeoutRule.valueOf(profileItem))
+            profileItem.targetStrategy.nullIfBlank()?.takeIf { it != "AsIs" }?.let { outbound.targetStrategy = it }
+        }
+        val ret = updateOutboundWithGlobalSettings(outbound)
         if (!ret) return null
         return outbound
     }
 
     /** Applies global outbound options (mux, protocol-specific tweaks, etc.). */
-    private fun updateOutboundWithGlobalSettings(outbound: OutboundBean, profileItem: ProfileItem): Boolean {
+    private fun updateOutboundWithGlobalSettings(outbound: OutboundBean): Boolean {
         try {
-            var muxEnabled = profileItem.muxEnabled == true
+            var muxEnabled = MmkvManager.decodeSettingsBool(AppConfig.PREF_MUX_ENABLED, false)
             val protocol = outbound.protocol
-            if (!(protocol.equals(EConfigType.VLESS.name, true)
-                || protocol.equals(EConfigType.VMESS.name, true))
+            if (protocol.equals(EConfigType.SHADOWSOCKS.name, true)
+                || protocol.equals(EConfigType.SOCKS.name, true)
+                || protocol.equals(EConfigType.HTTP.name, true)
+                || protocol.equals(EConfigType.TROJAN.name, true)
+                || protocol.equals(EConfigType.WIREGUARD.name, true)
+                || protocol.equals(EConfigType.HYSTERIA2.name, true)
+                || protocol.equals(EConfigType.HYSTERIA.name, true)
+                || protocol.equals(EConfigType.MASQUE.name, true)
             ) {
                 muxEnabled = false
             } else if (outbound.streamSettings?.network == NetworkType.XHTTP.type) {
@@ -56,35 +70,24 @@ object CoreOutboundBuilder {
             }
 
             if (outbound.streamSettings?.network == NetworkType.XDRIVE.type) {
-                // Xray-core refuses an xdrive outbound unless Mux carries every connection,
-                // so the profile mux switch does not apply to this transport.
-                outbound.settings = outbound.settings ?: OutboundBean.OutSettingsBean()
-                outbound.settings!!.multiplex = buildXdriveMux(
-                    maxInnerConns = profileItem.muxMaxInnerConns,
-                    xudpMaxInnerConns = profileItem.muxXudpMaxInnerConns,
-                    xudpProxyUDP443 = profileItem.muxXudpProxyUDP443,
-                    maxReuseTimes = profileItem.muxMaxReuseTimes,
-                    xudpMaxReuseTimes = profileItem.muxXudpMaxReuseTimes,
+                // Xray-core refuses an xdrive outbound unless Mux.Cool carries every connection,
+                // so the global mux switch does not apply to this transport.
+                outbound.mux = buildXdriveMux(
+                    concurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_CONCURRENCY, "8"),
+                    xudpConcurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_CONCURRENCY, AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY),
+                    xudpProxyUDP443 = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC, "reject")
                 )
             } else if (muxEnabled) {
-                // XTLS Vision owns the TCP stream, so only the XUDP pool can be multiplexed.
-                val xtlsFlow = protocol.equals(EConfigType.VLESS.name, true)
-                    && !outbound.settings?.flow.isNullOrEmpty()
-                outbound.settings = outbound.settings ?: OutboundBean.OutSettingsBean()
-                outbound.settings!!.multiplex = OutboundBean.OutSettingsBean.MuxBean(
-                    maxInnerConns = if (xtlsFlow) null else {
-                        profileItem.muxMaxInnerConns?.takeIf { it > 0 }
-                            ?: AppConfig.DEFAULT_MUX_MAX_INNER_CONNS.toInt()
-                    },
-                    xudpMaxInnerConns = profileItem.muxXudpMaxInnerConns?.takeIf { it >= 0 }
-                        ?: AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS.toInt(),
-                    xudpProxyUDP443 = profileItem.muxXudpProxyUDP443
-                        ?.takeIf { it == "reject" || it == "allow" || it == "skip" },
-                    maxReuseTimes = if (xtlsFlow) null else profileItem.muxMaxReuseTimes?.takeIf { it >= 0 },
-                    xudpMaxReuseTimes = profileItem.muxXudpMaxReuseTimes?.takeIf { it >= 0 },
-                )
+                outbound.mux?.enabled = true
+                outbound.mux?.concurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_CONCURRENCY, "8").orEmpty().toInt()
+                outbound.mux?.xudpConcurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_CONCURRENCY, AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY).orEmpty().toInt()
+                outbound.mux?.xudpProxyUDP443 = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC, "reject")
+                if (protocol.equals(EConfigType.VLESS.name, true) && outbound.settings?.flow?.isNotEmpty() == true) {
+                    outbound.mux?.concurrency = -1
+                }
             } else {
-                outbound.settings?.multiplex = null
+                outbound.mux?.enabled = false
+                outbound.mux?.concurrency = -1
             }
 
         } catch (e: Exception) {
@@ -220,6 +223,22 @@ object CoreOutboundBuilder {
         return outboundBean
     }
 
+    /** Aether runs as a local SOCKS5 proxy; the core dials it like any SOCKS outbound. */
+    private fun toOutboundAether(profileItem: ProfileItem): OutboundBean? {
+        val outboundBean = createInitOutbound(EConfigType.SOCKS) ?: return null
+        outboundBean.settings?.let { settings ->
+            settings.address = "127.0.0.1"
+            settings.port = AetherRunner.outboundPort(profileItem)
+            settings.level = AppConfig.DEFAULT_LEVEL
+        }
+        if (!profileItem.coreExtra.isNullOrBlank()) {
+            val ss = outboundBean.streamSettings ?: OutboundBean.StreamSettingsBean()
+            applyCoreExtra(ss, profileItem.coreExtra)
+            outboundBean.streamSettings = ss
+        }
+        return outboundBean
+    }
+
     private fun toOutboundSocks(profileItem: ProfileItem): OutboundBean? {
         val outboundBean = createInitOutbound(EConfigType.SOCKS)
 
@@ -231,6 +250,10 @@ object CoreOutboundBuilder {
                 settings.user = profileItem.username.orEmpty()
                 settings.pass = profileItem.password.orEmpty()
             }
+        }
+
+        if (!profileItem.finalMask.isNullOrBlank()) {
+            outboundBean?.streamSettings?.let { updateOutboundFinalMask(it, profileItem) }
         }
 
         return outboundBean
@@ -247,6 +270,10 @@ object CoreOutboundBuilder {
                 settings.user = profileItem.username.orEmpty()
                 settings.pass = profileItem.password.orEmpty()
             }
+        }
+
+        if (!profileItem.finalMask.isNullOrBlank()) {
+            outboundBean?.streamSettings?.let { updateOutboundFinalMask(it, profileItem) }
         }
 
         return outboundBean
@@ -459,23 +486,15 @@ object CoreOutboundBuilder {
 
     /**
      * Mux settings for an xdrive outbound: always enabled, with the user's mux preferences
-     * coerced into the ranges Xray-core accepts for xdrive (no negative pool sizes, no "skip").
+     * coerced into the ranges Xray-core accepts for xdrive (no negative concurrency, no "skip").
      */
-    fun buildXdriveMux(
-        maxInnerConns: Int?,
-        xudpMaxInnerConns: Int?,
-        xudpProxyUDP443: String?,
-        maxReuseTimes: Int? = null,
-        xudpMaxReuseTimes: Int? = null,
-    ): OutboundBean.OutSettingsBean.MuxBean =
-        OutboundBean.OutSettingsBean.MuxBean(
-            maxInnerConns = maxInnerConns?.takeIf { it > 0 }
-                ?: AppConfig.DEFAULT_MUX_MAX_INNER_CONNS.toInt(),
-            xudpMaxInnerConns = xudpMaxInnerConns?.takeIf { it >= 0 }
-                ?: AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS.toInt(),
-            xudpProxyUDP443 = xudpProxyUDP443?.takeIf { it == "reject" || it == "allow" },
-            maxReuseTimes = maxReuseTimes?.takeIf { it >= 0 },
-            xudpMaxReuseTimes = xudpMaxReuseTimes?.takeIf { it >= 0 },
+    fun buildXdriveMux(concurrency: String?, xudpConcurrency: String?, xudpProxyUDP443: String?): OutboundBean.MuxBean =
+        OutboundBean.MuxBean(
+            enabled = true,
+            concurrency = concurrency?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: 8,
+            xudpConcurrency = xudpConcurrency?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
+                ?: AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY.toInt(),
+            xudpProxyUDP443 = xudpProxyUDP443?.takeIf { it.isNotBlank() && it != "skip" } ?: "reject"
         )
 
     /**
@@ -740,7 +759,11 @@ object CoreOutboundBuilder {
         }
 
         streamSettings.security = streamSecurity.nullIfBlank()
-        if (streamSettings.security == null) return
+        if (streamSettings.security == null) {
+            applyCoreExtra(streamSettings, profileItem.coreExtra)
+            return
+        }
+        val isTls = streamSettings.security == AppConfig.TLS
         val tlsSetting = OutboundBean.StreamSettingsBean.TlsSettingsBean(
             allowInsecure = allowInsecure,
             serverName = sni.nullIfBlank(),
@@ -749,6 +772,13 @@ object CoreOutboundBuilder {
             echConfigList = profileItem.echConfigList.nullIfBlank(),
             verifyPeerCertByName = profileItem.verifyPeerCertByName.nullIfBlank(),
             pinnedPeerCertSha256 = profileItem.pinnedCA256.nullIfBlank(),
+            cipherSuites = if (isTls) profileItem.cipherSuites.nullIfBlank()?.trim()?.replace(Regex("[,\\s]+"), ":") else null,
+            curvePreferences = if (isTls) {
+                profileItem.curvePreferences?.split(Regex("[,:\\s]+"))?.map { it.trim() }?.filter { it.isNotEmpty() }
+                    .takeIf { !it.isNullOrEmpty() }
+            } else null,
+            enableSessionResumption = if (isTls) profileItem.sessionResumption?.takeIf { it } else null,
+            echOutbound = if (isTls) parseEchOutbound(profileItem.echOutbound) else null,
             publicKey = profileItem.publicKey.nullIfBlank(),
             shortId = profileItem.shortId.nullIfBlank(),
             spiderX = profileItem.spiderX.nullIfBlank(),
@@ -762,8 +792,36 @@ object CoreOutboundBuilder {
             streamSettings.realitySettings = tlsSetting
         }
 
+        applyCoreExtra(streamSettings, profileItem.coreExtra)
         if (profileItem.finalMask.isNullOrEmpty()) {
             updateOutboundFragment(streamSettings)
+        }
+    }
+
+    /**
+     * Overlays per-profile core-only fields: "sockopt" keys (dialMode, fallback, tcpKeepAliveCount,
+     * tcpHandshakeTimeout, happyEyeballs...) and "tlsHandshakeTimeout".
+     */
+    /** echOutbound is raw JSON ({ OutboundObject }); an unparsable value is logged and left out. */
+    private fun parseEchOutbound(raw: String?): Any? {
+        if (raw.isNullOrBlank()) return null
+        val parsed = JsonUtil.parseString(raw)
+        if (parsed == null) LogUtil.w("V2rayConfigManager", "Invalid echOutbound JSON, ignored")
+        return parsed
+    }
+
+    private fun applyCoreExtra(streamSettings: OutboundBean.StreamSettingsBean, raw: String?) {
+        val extra = JsonUtil.parseString(raw) ?: return
+        extra.get("sockopt")?.takeIf { it.isJsonObject }?.asJsonObject?.let { so ->
+            val base = JsonUtil.parseString(
+                JsonUtil.toJson(streamSettings.sockopt ?: OutboundBean.StreamSettingsBean.SockoptBean())
+            ) ?: com.google.gson.JsonObject()
+            so.entrySet().forEach { base.add(it.key, it.value) }
+            JsonUtil.fromJson(base.toString(), OutboundBean.StreamSettingsBean.SockoptBean::class.java)
+                ?.let { streamSettings.sockopt = it }
+        }
+        extra.get("tlsHandshakeTimeout")?.takeIf { it.isJsonPrimitive }?.asInt?.let { t ->
+            (streamSettings.tlsSettings ?: streamSettings.realitySettings)?.tlsHandshakeTimeout = t
         }
     }
 
@@ -865,6 +923,58 @@ object CoreOutboundBuilder {
             return domain
         }
         return resolvedIps.first()
+    }
+
+    /** Writes [mode] into streamSettings.sockopt.dialMode only, keeping the other sockopt fields. */
+    internal fun applyDialMode(outbound: OutboundBean, mode: String?) {
+        val dialMode = mode.nullIfBlank() ?: return
+        // Outbounds without transport (socks, http, wireguard) still dial through the system dialer, which
+        // reads sockopt: add stream settings that carry sockopt alone.
+        val ss = outbound.streamSettings
+            ?: OutboundBean.StreamSettingsBean(network = null).also { outbound.streamSettings = it }
+        val so = ss.sockopt ?: OutboundBean.StreamSettingsBean.SockoptBean().also { ss.sockopt = it }
+        so.dialMode = dialMode
+    }
+
+    /** Writes [timeout] (ms) into streamSettings.sockopt.tcpUserTimeout only; callers pass it where it counts. */
+    internal fun applyTcpUserTimeout(outbound: OutboundBean, timeout: Int?) {
+        val value = timeout?.takeIf { it > 0 } ?: return
+        val ss = outbound.streamSettings
+            ?: OutboundBean.StreamSettingsBean(network = null).also { outbound.streamSettings = it }
+        val so = ss.sockopt ?: OutboundBean.StreamSettingsBean.SockoptBean().also { ss.sockopt = it }
+        so.tcpUserTimeout = value
+    }
+
+    /**
+     * The exit-node of an Aether profile: what Aether sends out leaves Xray through a freedom outbound that
+     * carries the profile's finalMask and dialMode, which on the Aether outbound itself (loopback) do nothing.
+     */
+    fun toOutboundAetherExit(profileItem: ProfileItem): OutboundBean {
+        profileItem.aetherExitNode.nullIfBlank()?.let { name ->
+            val notNodes = setOf(
+                EConfigType.AETHER, EConfigType.CUSTOM, EConfigType.POLICYGROUP,
+                EConfigType.PROXYCHAIN, EConfigType.CUSTOM_OUTBOUND
+            )
+            val node = SettingsManager.getProfileEntryViaRemarks(name.trim())?.profile
+                ?.takeIf { it.configType !in notNodes }
+            val built = node?.let { convert(it) }
+            if (built != null) {
+                built.tag = AppConfig.TAG_EXIT_NODE
+                built.targetStrategy = null
+                return built
+            }
+            LogUtil.w("V2rayConfigManager", "Aether exit-node profile '$name' not found or not usable, using freedom")
+        }
+        val outbound = OutboundBean(tag = AppConfig.TAG_EXIT_NODE, protocol = "freedom", mux = null)
+        val mask = JsonUtil.parseString(profileItem.finalMask.nullIfBlank())
+        if (mask != null) {
+            outbound.streamSettings = OutboundBean.StreamSettingsBean(network = null).also { it.finalmask = mask }
+        } else if (!profileItem.finalMask.isNullOrBlank()) {
+            LogUtil.w("V2rayConfigManager", "Invalid finalMask JSON on the Aether exit-node, ignored")
+        }
+        applyDialMode(outbound, profileItem.dialMode)
+        applyTcpUserTimeout(outbound, TcpUserTimeoutRule.valueOf(profileItem))
+        return outbound
     }
 
     fun updateOutboundFinalMask(streamSettings: OutboundBean.StreamSettingsBean, profileItem: ProfileItem) {

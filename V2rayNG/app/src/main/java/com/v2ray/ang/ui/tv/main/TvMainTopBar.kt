@@ -43,7 +43,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
-import com.v2ray.ang.ui.mobile.compose.colorFabActive
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.component.ImportMenuAction
@@ -181,8 +180,8 @@ internal fun TvMainTopBar(
                                     onClick = { onAction(MainAction.ToggleService) },
                                     focusRequester = focus,
                                     modifier = moveDownModifier.dpadOrderedFocusNavigation(focus, focusOrder, onBeforeFirst = onOpenDrawer),
-                                    containerColor = if (isRunning) colorFabActive else Color.Transparent,
-                                    contentColor = if (isRunning) Color.White else null
+                                    containerColor = if (isRunning) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    contentColor = if (isRunning) MaterialTheme.colorScheme.onPrimary else null
                                 )
 
                                 TvToolbarAction.Test -> TvIconButton(

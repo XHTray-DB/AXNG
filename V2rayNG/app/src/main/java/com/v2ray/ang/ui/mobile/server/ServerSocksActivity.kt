@@ -28,6 +28,7 @@ class ServerSocksActivity : BaseServerActivity() {
             onSaveClick = { saveServer(uiState) }
         ) {
             CommonBasicFields(uiState)
+            TargetStrategyField(uiState.targetStrategy) { uiState.targetStrategy = it }
             SocksProtocolFields(uiState)
 
         }
@@ -45,5 +46,6 @@ class ServerSocksActivity : BaseServerActivity() {
             state.password,
             { state.password = it }
         )
+        FinalMaskField(state.finalMask) { state.finalMask = it }
     }
 }
