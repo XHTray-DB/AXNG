@@ -190,9 +190,11 @@ jobs:
     - name: Fetch and verify the signed Psiphon seed list
       run: bash fetch-psiphon-servers.sh
 
-    - name: Clone my AndroidLibXrayLite fork
+    - name: Verify pinned AndroidLibXrayLite submodule
       run: |
-        git clone --depth 1 https://github.com/XHTray-DB/AndroidLibXrayLite AndroidLibXrayLite
+        set -euo pipefail
+        test "$(git -C AndroidLibXrayLite rev-parse HEAD)" = "2588aa7d8eb8879a05ba98f263d13faf4facdaf1"
+        test -f AndroidLibXrayLite/go.mod
 
     - name: Patch Xray-core (su path)
       run: |
