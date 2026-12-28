@@ -18,10 +18,10 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: Build-only test pin is v2.5.0; public-release validation remains separately restricted
+        description: Build-only test pin is v2.5.1; public-release validation remains separately restricted
         required: true
         type: string
-        default: v2.5.0
+        default: v2.5.1
   push:
     branches:
       - master
@@ -60,8 +60,8 @@ jobs:
           [[ "$SOURCE_COMMIT" == "ad055d19e4f7ac6ea221763dc4d9eca1e5beb159" ]] || { echo 'Release source is pinned to the reviewed FireVPN Home fix commit'; exit 1; }
         elif [[ "$SIGN_WITH_RELEASE_KEY" == "true" ]]; then
           [[ "$GITHUB_REF" == "refs/heads/task/axng-v2.5.0-clean-20261228" ]] || { echo 'Build-only release signing is restricted to task/axng-v2.5.0-clean-20261228'; exit 1; }
-          [[ "$RELEASE_TAG" == "v2.5.0" ]] || { echo 'Build-only signing is pinned to v2.5.0'; exit 1; }
-          [[ "$SOURCE_COMMIT" == "79b78895730830c29b5987159c7a7162c1caeefb" ]] || { echo 'Build-only signing is pinned to test source 79b78895730830c29b5987159c7a7162c1caeefb'; exit 1; }
+          [[ "$RELEASE_TAG" == "v2.5.1" ]] || { echo 'Build-only signing is pinned to v2.5.1'; exit 1; }
+          [[ "$SOURCE_COMMIT" == "04b9ef48689a4e9d1f6c4cde76ffc19a44cbd0a3" ]] || { echo 'Build-only signing is pinned to test source 04b9ef48689a4e9d1f6c4cde76ffc19a44cbd0a3'; exit 1; }
         fi
 
     - name: Guard against FireVPN dashboard DOM regression
@@ -307,7 +307,7 @@ jobs:
         java-version: '21'
 
     - name: Check Android signing secret presence only
-      if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.0' && inputs.source_commit == '79b78895730830c29b5987159c7a7162c1caeefb' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228') || (inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration')) }}
+      if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.1' && inputs.source_commit == '04b9ef48689a4e9d1f6c4cde76ffc19a44cbd0a3' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228') || (inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration')) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -367,7 +367,7 @@ jobs:
         fi
 
     - name: Sign build-only APKs with the original release key
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.0' && inputs.source_commit == '79b78895730830c29b5987159c7a7162c1caeefb' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.1' && inputs.source_commit == '04b9ef48689a4e9d1f6c4cde76ffc19a44cbd0a3' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
