@@ -193,8 +193,9 @@ jobs:
     - name: Verify pinned AndroidLibXrayLite submodule
       run: |
         set -euo pipefail
-        test "$(git -C AndroidLibXrayLite rev-parse HEAD)" = "2588aa7d8eb8879a05ba98f263d13faf4facdaf1"
+        test "$(git -C AndroidLibXrayLite rev-parse HEAD)" = "e2f37294590ba6bccf28d021570dace36a74ee42"
         test -f AndroidLibXrayLite/go.mod
+        test -f AndroidLibXrayLite/cmd/tcpspoofing-root-helper/main.go
 
     - name: Patch Xray-core (su path)
       run: |
