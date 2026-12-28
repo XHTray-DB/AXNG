@@ -1,0 +1,10 @@
+FireVPN's upstream Android tunnel includes these third-party components:
+
+- hev-task-system — see the upstream source and license at app/android/hev-socks5-tunnel/third-part/hev-task-system/LICENSE
+- lwIP — see the upstream source and license at app/android/hev-socks5-tunnel/third-part/lwip/LICENSE
+- yaml — see the upstream source and license at app/android/hev-socks5-tunnel/third-part/yaml/LICENSE
+
+Upstream source (pinned commit dd90ff99e4e2aa3006154ef12a37e58cc0629689):
+https://github.com/armanlife/arman-vpn-client/tree/dd90ff99e4e2aa3006154ef12a37e58cc0629689/app/android/hev-socks5-tunnel
+
+The complete individual license texts are provided in the corresponding upstream source directories and are included with the corresponding-source distribution of this build.

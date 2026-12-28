@@ -8,4 +8,7 @@ data class ConnectionTestResult(
     val errorMessage: String = "",
     val country: String? = null,
     val ipAddress: String? = null,
+    val serverGuid: String? = null,
+    val ipv4: String? = null,
+    val ipv6: String? = null,
 ) : Serializable

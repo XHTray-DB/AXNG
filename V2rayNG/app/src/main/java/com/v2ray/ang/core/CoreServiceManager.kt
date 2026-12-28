@@ -49,6 +49,8 @@ object CoreServiceManager {
     private val coreController: CoreController = CoreNativeManager.newCoreController(CoreCallback())
     private val mMsgReceive = ReceiveMessageHandler()
     private var currentConfig: ProfileItem? = null
+    @Volatile
+    private var currentServerGuid: String? = null
     private var processFinder: XrayProcessFinder? = null
     private var browserDialer: IDialerService? = null
     private var networkMonitor: NetworkMonitor? = null
@@ -100,6 +102,14 @@ object CoreServiceManager {
             return false
         }
 
+        if (!VpnEngineLock.tryAcquire(service, VpnEngineLock.OWNER_XRAY)) {
+            val message = "FireVPN is active; stop it before starting AXNG."
+            LogUtil.w(AppConfig.TAG, "StartCore-Manager: $message")
+            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
+            NotificationManager.cancelNotification()
+            return false
+        }
+
         try {
             doStartCoreLoop(service, vpnInterface)
             return true
@@ -108,6 +118,8 @@ object CoreServiceManager {
             LogUtil.e(AppConfig.TAG, "StartCore-Manager: $message", e)
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
             NotificationManager.cancelNotification()
+            // The owning VPN/proxy/root service now runs its normal stop path. Keep the lock
+            // until that path stops any partially started core and finishes root cleanup.
             return false
         }
     }
@@ -127,9 +139,13 @@ object CoreServiceManager {
 
     @Throws(Exception::class)
     private fun launchCore(service: Service, vpnInterface: ParcelFileDescriptor?, isReload: Boolean = false) {
-        val guid = MmkvManager.getSelectServer() ?: error("No server selected")
+        currentServerGuid = null
+        val guid = MmkvManager.getPreferredXrayServerGuid() ?: error("No valid Xray server selected")
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
 
+        if (config.configType == com.v2ray.ang.enums.EConfigType.AETHER) {
+            AetherRunner.start(service, config)
+        }
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
         val result = CoreConfigManager.getV2rayConfig(service, guid)
         LogUtil.d(AppConfig.TAG, result.content)
@@ -158,6 +174,7 @@ object CoreServiceManager {
         if (!isRunning()) {
             error("Core failed to start")
         }
+        currentServerGuid = guid
 
         if (browserDialer != null) {
             browserDialer!!.stop()
@@ -178,7 +195,7 @@ object CoreServiceManager {
         }
 
         if (!isReload) {
-            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
+            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, guid)
         }
         NotificationManager.startSpeedNotification()
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core started successfully")
@@ -189,22 +206,39 @@ object CoreServiceManager {
      * Unregisters broadcast receivers, stops notifications, and shuts down plugins.
      * @return True if the core was stopped successfully, false otherwise.
      */
-    fun stopCoreLoop(): Boolean {
+    fun stopCoreLoop(onNativeStopComplete: (() -> Unit)? = null): Boolean {
+        AetherRunner.stop()
         connectionTestScope.coroutineContext.cancelChildren()
-        val service = getService() ?: return false
+        val service = getService()
+        if (service == null && onNativeStopComplete == null) return false
 
         networkMonitor?.unregister()
         networkMonitor = null
         currentVpnInterface = null
+        currentServerGuid = null
 
-        if (isRunning()) {
+        val coreWasRunning = isRunning()
+        if (coreWasRunning || onNativeStopComplete != null) {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    coreController.stopLoop()
+                    if (coreWasRunning) {
+                        coreController.stopLoop()
+                    }
                 } catch (e: Exception) {
                     LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to stop V2Ray loop", e)
+                } finally {
+                    try {
+                        onNativeStopComplete?.invoke()
+                    } catch (e: Exception) {
+                        LogUtil.e(AppConfig.TAG, "Root mode: failed post-stop cleanup for native core", e)
+                    }
+                    if (!coreWasRunning || !coreController.isRunning) {
+                        VpnEngineLock.release(VpnEngineLock.OWNER_XRAY)
+                    }
                 }
             }
+        } else {
+            VpnEngineLock.release(VpnEngineLock.OWNER_XRAY)
         }
 
         // Close existing browser dialer
@@ -214,16 +248,18 @@ object CoreServiceManager {
             browserDialer = null
         }
 
-        MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_STOP_SUCCESS, "")
-        NotificationManager.cancelNotification()
+        if (service != null) {
+            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_STOP_SUCCESS, "")
+            NotificationManager.cancelNotification()
 
-        try {
-            service.unregisterReceiver(mMsgReceive)
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to unregister receiver", e)
+            try {
+                service.unregisterReceiver(mMsgReceive)
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to unregister receiver", e)
+            }
         }
 
-        return true
+        return service != null
     }
 
     /**
@@ -323,6 +359,7 @@ object CoreServiceManager {
             return
         }
 
+        val targetGuid = currentServerGuid?.takeIf { MmkvManager.decodeServerConfig(it) != null }
         connectionTestScope.coroutineContext.cancelChildren()
         connectionTestScope.launch {
             var time = -1L
@@ -345,11 +382,16 @@ object CoreServiceManager {
             }
 
             ensureActive()
+            if (time >= 0 && targetGuid != null) {
+                MmkvManager.markXrayServerSuccessful(targetGuid)
+                MmkvManager.updateXrayConnectionCache(targetGuid, pingMillis = time)
+            }
             val initialResult = ConnectionTestResult(
                 delayMillis = time,
                 errorMessage = errorStr,
                 country = null,
                 ipAddress = null,
+                serverGuid = targetGuid,
             )
             withContext(Dispatchers.Main.immediate) {
                 if (isRunning()) {
@@ -364,11 +406,26 @@ object CoreServiceManager {
                 val endpoint = SpeedtestManager.getRemoteIPInfo()
                 if (endpoint != null && (endpoint.country != null || endpoint.ipAddress != null)) {
                     ensureActive()
+                    val endpointIp = endpoint.ipAddress?.trim()
+                    val ipv4 = endpoint.ipv4 ?: endpointIp?.takeIf { !it.contains(':') }
+                    val ipv6 = endpoint.ipv6 ?: endpointIp?.takeIf { it.contains(':') }
+                    if (targetGuid != null) {
+                        MmkvManager.updateXrayConnectionCache(
+                            guid = targetGuid,
+                            pingMillis = time,
+                            ipv4 = ipv4,
+                            ipv6 = ipv6,
+                            country = endpoint.country,
+                        )
+                    }
                     val fullResult = ConnectionTestResult(
                         delayMillis = time,
                         errorMessage = errorStr,
                         country = endpoint.country,
                         ipAddress = endpoint.ipAddress,
+                        serverGuid = targetGuid,
+                        ipv4 = ipv4,
+                        ipv6 = ipv6,
                     )
                     withContext(Dispatchers.Main.immediate) {
                         if (isRunning()) {
@@ -480,7 +537,11 @@ object CoreServiceManager {
             when (intent?.getIntExtra("key", 0)) {
                 AppConfig.MSG_REGISTER_CLIENT -> {
                     if (isRunning()) {
-                        MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, "")
+                        MessageHelper.sendMsg2UI(
+                            serviceControl.getService(),
+                            AppConfig.MSG_STATE_RUNNING,
+                            currentServerGuid.orEmpty(),
+                        )
                     } else {
                         MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_NOT_RUNNING, "")
                     }

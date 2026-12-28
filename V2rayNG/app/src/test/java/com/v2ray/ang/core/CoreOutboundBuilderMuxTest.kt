@@ -90,6 +90,15 @@ class CoreOutboundBuilderMuxTest {
     }
 
     @Test
+    fun standardOutboundNeverSerializesLegacyTopLevelMux() {
+        val outbound = requireNotNull(CoreOutboundBuilder.convert(profile().apply { muxEnabled = true }))
+        val json = JsonUtil.parseString(JsonUtil.toJson(outbound))?.asJsonObject
+
+        assertFalse(json?.has("mux") == true)
+        assertEquals(true, json?.getAsJsonObject("settings")?.has("multiplex"))
+    }
+
+    @Test
     fun xdriveAlwaysEnablesMuxAndDropsInvalidUdp443Policy() {
         val mux = requireNotNull(
             mux(

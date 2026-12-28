@@ -15,7 +15,7 @@ class ServerGroupUiStateTest {
     private val profile = ProfileItem(configType = EConfigType.VLESS)
     private val initial = ServerGroupUiState(
         servers = listOf("a", "b", "c").map { ServersCache(it, profile) },
-        rows = listOf("a", "b", "c").map { ServerRowUiModel(it, profile, "", "", "", 0, "") }
+        rows = listOf("a", "b", "c").map { ServerRowUiModel(it, profile, "", "", "", 0L, 0L, "") }
     )
 
     @Test
@@ -26,6 +26,15 @@ class ServerGroupUiStateTest {
         val second = requireNotNull(first.moveServer("a", "b"))
         assertEquals(listOf("a", "b", "c"), second.servers.map { it.guid })
         assertEquals(second.servers.map { it.guid }, second.rows.map { it.guid })
+        assertEquals(listOf("a", "b", "c"), initial.servers.map { it.guid })
+    }
+
+    @Test
+    fun `moves selected servers together while preserving their relative order`() {
+        val moved = requireNotNull(initial.moveServer("a", "c", setOf("a", "b")))
+
+        assertEquals(listOf("c", "a", "b"), moved.servers.map { it.guid })
+        assertEquals(moved.servers.map { it.guid }, moved.rows.map { it.guid })
         assertEquals(listOf("a", "b", "c"), initial.servers.map { it.guid })
     }
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">v2rayNG</string>
+    <string name="app_name" translatable="false">AXNG</string>
     <string name="app_widget_name">Switch</string>
     <string name="app_tile_name">Switch</string>
     <string name="app_tile_first_use">Add a profile in the app before using this feature.</string>
@@ -14,7 +14,7 @@
     <string name="pull_down_to_refresh">Please pull down to refresh!</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_service">v2rayNG service</string>
+    <string name="notification_channel_service">AXNG service</string>
     <string name="notification_channel_subscription_updates">Subscription updates</string>
     <string name="notification_channel_connection_checks">Connection checks</string>
     <string name="notification_action_stop_v2ray">Stop</string>
@@ -27,7 +27,7 @@
     <string name="toast_services_failure">Failed to start service</string>
 
     <!--ServerActivity-->
-    <string name="title_server">Config</string>
+    <string name="title_server">AXNG</string>
     <string name="menu_item_add_config">Add config</string>
     <string name="menu_item_save_config">Save config</string>
     <string name="menu_item_edit_config">Edit config</string>
@@ -151,7 +151,7 @@
     <string name="server_lab_pinned_ca256">Certificate fingerprint (SHA-256)</string>
     <string name="server_lab_browser_dialer">Enable Browser Dialer</string>
     <string name="server_lab_browser_dialer_tip">Only supports xhttp (packet-up) and ws outbound; TLS-related settings may be ignored or conflict</string>
-    <string name="toast_allow_insecure_deprecated">Current node uses an unencrypted connection. Your communication may be directly viewed by network intermediate facilities controlled by authoritarian governments.\nFor security reasons, such nodes cannot be connected via Xray core version 26.2.6+.\nIf it is a self-built node, please enable security encryption such as TLS, or pin the certificate pinnedCA256.\nIf it is a provider node, please contact the service provider to complete the technical upgrade. If the service provider refuses to cooperate, it is recommended to switch to a provider that pays more attention to user security.\nFor more information, please visit https://github.com/2dust/v2rayN/discussions/9460</string>
+    <string name="toast_allow_insecure_deprecated">Current node uses an unencrypted connection. Your communication may be directly viewed by network intermediate facilities controlled by authoritarian governments.\nFor security reasons, such nodes cannot be connected via Xray core version 26.2.6+.\nIf it is a self-built node, please enable security encryption such as TLS, or pin the certificate pinnedCA256.\nIf it is a provider node, please contact the service provider to complete the technical upgrade. If the service provider refuses to cooperate, it is recommended to switch to a provider that pays more attention to user security.</string>
     <string name="pinned_ca256_action_fetch">Fetch certificate fingerprint</string>
     <string name="toast_fetch_cert_sha256_success">Certificate fingerprint fetched successfully</string>
     <string name="toast_fetch_cert_sha256_failed">Failed to fetch certificate fingerprint</string>
@@ -336,8 +336,8 @@
     <string name="title_language">Language</string>
     <string name="title_ui_settings">UI settings</string>
     <string name="title_pref_ui_mode_night">UI mode settings</string>
-    <string name="title_pref_dynamic_color">Enable dynamic color</string>
-    <string name="summary_pref_dynamic_color">Only works on Android 12+ devices</string>
+    <string name="title_pref_dynamic_color">System dynamic color</string>
+    <string name="summary_pref_dynamic_color">Disabled to keep the Ocean Blue palette consistent</string>
     <string name="title_pref_use_hev_tunnel">Use Hev TUN</string>
     <string name="summary_pref_use_hev_tunnel">When enabled, TUN will use hev-socks5-tunnel; otherwise, it will use xray-core.</string>
     <string name="title_pref_hev_tunnel_loglevel">Hev TUN log level</string>
@@ -603,9 +603,70 @@
     <string name="sub_info_traffic" translatable="false">%1$s / %2$s</string>
     <string name="sub_info_unlimited">Unlimited</string>
 
+    <string name="main_subscription_used">Used</string>
+    <string name="main_subscription_expires">Expires: %1$s</string>
+    <string name="main_quick_settings">Quick settings</string>
+    <string name="main_invalid_final_mask">Enter a valid JSON object for finalMask.</string>
+    <string name="main_delete_selected_confirmation">Delete %1$d selected configurations?</string>
+    <string name="main_copy_selected">Copy selected configurations</string>
+    <string name="main_selected_count">%1$d selected</string>
+    <string name="main_real_delay_short">Real ping</string>
+    <string name="main_reorder_selected_servers">Reorder selected servers</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">Connect using</string>
+    <string name="main_home_select_xray_server">Select Xray server</string>
+    <string name="main_home_open_firevpn_servers">Open FireVPN server settings</string>
+    <string name="main_home_all_servers">All servers</string>
+    <string name="main_home_latency">Latency</string>
+    <string name="main_home_ip">IP</string>
+    <string name="main_home_tap_to_test">Tap to test</string>
+    <string name="main_home_testing">Testing…</string>
+    <string name="main_home_failed">Failed</string>
+    <string name="main_home_checking">Checking…</string>
+    <string name="main_home_no_server_selected">No server selected</string>
+    <string name="main_home_connect">Connect</string>
+    <string name="main_home_connecting">Connecting…</string>
+    <string name="main_home_disconnect">Disconnect</string>
+    <string name="main_home_switch_to">Switch to %1$s</string>
+    <string name="main_home_xray_starting">Xray is starting…</string>
+    <string name="main_home_firevpn_starting">FireVPN is starting…</string>
+
     <string name="action_exit">Exit</string>
     <string name="action_back">Back</string>
     <string name="action_more">More</string>
     <string name="action_clear">Clear</string>
     <string name="connection_connected_tv">Connected</string>
+    <string name="server_lab_dial_mode" translatable="false">dialMode</string>
+    <string name="server_lab_tcp_user_timeout" translatable="false">tcpUserTimeout</string>
+    <string name="aether_lab_exit_final_mask" translatable="false">exit-node finalMask raw JSON, format: { FinalMaskObject }</string>
+    <string name="aether_lab_exit_dial_mode" translatable="false">exit-node dialMode</string>
+    <string name="aether_lab_exit_tcp_user_timeout" translatable="false">exit-node tcpUserTimeout</string>
+    <string name="server_lab_dial_mode_preset" translatable="false">dialMode presets</string>
+    <string name="server_lab_core_extra">Core extra JSON: { "sockopt": {dialMode, tcpKeepAliveCount, tcpHandshakeTimeout, fallback, happyEyeballs}, "tlsHandshakeTimeout": N }</string>
+    <string name="title_pref_core_global_extra">Core global extra JSON: { "dns": {...}, "freedomClose": {...} }</string>
+    <string name="menu_item_import_config_manually_aether">Add tunnel config manually</string>
+    <string name="server_lab_aether_protocol">Protocol</string>
+    <string name="server_lab_aether_scan">Scan mode</string>
+    <string name="server_lab_aether_noize">Obfuscation</string>
+    <string name="server_lab_aether_ip">IP version</string>
+    <string name="server_lab_aether_tor">Tor</string>
+    <string name="server_lab_aether_psiphon">Psiphon</string>
+    <string name="server_lab_aether_extra">Extra tunnel flags</string>
+    <string name="server_lab_aether_command">Tunnel command</string>
+    <string name="server_lab_target_strategy">targetStrategy</string>
+    <string name="server_lab_cipher_suites">Cipher Suites</string>
+    <string name="server_lab_curve_preferences">Curve Preferences</string>
+    <string name="server_lab_session_resumption">Enable Session Resumption</string>
+    <string name="server_lab_ech_outbound">echOutbound raw JSON, format: { OutboundObject }</string>
+    <string name="core_extra_tcp_keepalive_count">tcpKeepAliveCount</string>
+    <string name="core_extra_tcp_handshake_timeout">tcpHandshakeTimeout (ms)</string>
+    <string name="core_extra_tls_handshake_timeout">tlsHandshakeTimeout (s)</string>
+    <string name="core_extra_fallback">fallback (JSON object)</string>
+    <string name="core_extra_invalid_json">Invalid JSON object</string>
+    <string name="core_extra_he_prioritize_ipv6">happyEyeballs: prioritizeIPv6</string>
+    <string name="core_extra_he_max_concurrent_try">happyEyeballs: maxConcurrentTry</string>
+    <string name="core_extra_he_try_delay_ms">happyEyeballs: tryDelayMs</string>
+    <string name="core_extra_he_interleave">happyEyeballs: interleave</string>
+    <string name="core_extra_he_success_definition">happyEyeballs: successDefinition</string>
+    <string name="core_extra_he_assurance_first_interleave">happyEyeballs: assuranceFirstInterleave</string>
 </resources>

@@ -1,0 +1,106 @@
+diff --git a/core/internal/routing/router.go b/core/internal/routing/router.go
+index b3d296b..7924c32 100644
+--- a/core/internal/routing/router.go
++++ b/core/internal/routing/router.go
+@@ -66,0 +67,16 @@ type rule struct{ kind, value string }
++// Iran and private-network Direct presets override custom proxy/block rules;
++// other Direct rules retain the upstream policy order.
++func isPriorityDirectRule(rule rule) bool {
++	switch rule.kind {
++	case ruleGeoSite:
++		return rule.value == RegionIran
++	case ruleGeoIP:
++		return rule.value == RegionIran || rule.value == "private"
++	case ruleExt:
++		file, tag, _ := strings.Cut(rule.value, ":")
++		return strings.EqualFold(file, IranFile) && tag == RegionIran
++	default:
++		return false
++	}
++}
++
+@@ -126 +142 @@ type Config struct {
+-	Block  []string // rules for refused connections; they win over Direct
++	Block  []string // rules for refused connections; they win over ordinary Direct rules
+@@ -132 +148 @@ type Config struct {
+-	// Mozilla's proxy: they win over every other list.
++	// Mozilla's proxy: they win over every other list except Iran/private Direct presets.
+@@ -179,0 +196 @@ type Router struct {
++	priorityDirect             matcher
+@@ -274,0 +292 @@ func New(cfg Config) (*Router, error) {
++		var priority matcher
+@@ -284,0 +303,3 @@ func New(cfg Config) (*Router, error) {
++				if i == 0 && isPriorityDirectRule(rl) {
++					priority.names, priority.sets = append(priority.names, name), append(priority.sets, set)
++				}
+@@ -297,0 +319,3 @@ func New(cfg Config) (*Router, error) {
++				if i == 0 && isPriorityDirectRule(rl) {
++					priority.names, priority.sets = append(priority.names, name), append(priority.sets, set)
++				}
+@@ -305,0 +330,3 @@ func New(cfg Config) (*Router, error) {
++				if i == 0 && isPriorityDirectRule(rl) {
++					priority.ipName, priority.ips = append(priority.ipName, name), append(priority.ips, set)
++				}
+@@ -323,0 +351 @@ func New(cfg Config) (*Router, error) {
++			r.priorityDirect = priority
+@@ -348,0 +377,3 @@ func (r *Router) Explain(ctx context.Context, host string, lookup LookupFunc) De
++	if rule := r.priorityDirect.matchName(host); rule != "" {
++		return Decision{Action: Direct, Rule: rule}
++	}
+@@ -375,0 +407,3 @@ func (r *Router) decideAddr(addr netip.Addr) Decision {
++	if rule := r.priorityDirect.matchAddr(addr); rule != "" {
++		return Decision{Action: Direct, Rule: rule}
++	}
+diff --git a/core/internal/routing/routing_test.go b/core/internal/routing/routing_test.go
+index 1678172..194aae0 100644
+--- a/core/internal/routing/routing_test.go
++++ b/core/internal/routing/routing_test.go
+@@ -314,0 +315,48 @@ func TestRegionRules(t *testing.T) {
++func TestIranPrivateDirectRulesOutrankCustomProxyAndBlock(t *testing.T) {
++	dir := t.TempDir()
++	files := map[string][]byte{
++		GeoSiteFile: geoSiteFile(map[string][]testDomain{
++			"ir": {{domainSuffix, "ir"}},
++		}),
++		IranFile: geoSiteFile(map[string][]testDomain{
++			"ir": {{domainSuffix, "bank.test"}},
++		}),
++		GeoIPFile: geoIPFile(map[string][]string{
++			"ir":      {"5.160.0.0/14"},
++			"private": {"10.0.0.0/8", "fc00::/7"},
++		}),
++	}
++	for name, data := range files {
++		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	r, err := New(Config{
++		Dir:    dir,
++		Direct: []string{"geosite:ir", "ext:iran.dat:ir", "geoip:ir", "geoip:private", "domain:ordinary-direct.test"},
++		Block:  []string{"geosite:ir", "ext:iran.dat:ir", "geoip:ir", "geoip:private", "domain:ordinary-direct.test"},
++		Proxy:  []string{"geosite:ir", "ext:iran.dat:ir", "geoip:ir", "geoip:private", "domain:ordinary-direct.test", "0.0.0.0/0", "::/0", "domain:external.test"},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	ctx := context.Background()
++	cases := map[string]Decision{
++		"service.example.ir":   {Action: Direct, Rule: "geosite:ir"},
++		"app.bank.test":        {Action: Direct, Rule: "ext:iran.dat:ir"},
++		"5.160.1.2":            {Action: Direct, Rule: "geoip:ir"},
++		"10.2.3.4":             {Action: Direct, Rule: "geoip:private"},
++		"fd00::1":              {Action: Direct, Rule: "geoip:private"},
++		"ordinary-direct.test": {Action: Proxy, Rule: "domain:ordinary-direct.test"},
++		"8.8.8.8":              {Action: Proxy, Rule: "0.0.0.0/0"},
++		"cdn.external.test":    {Action: Proxy, Rule: "domain:external.test"},
++	}
++	for host, want := range cases {
++		if got := r.Explain(ctx, host, nil); got != want {
++			t.Errorf("%s: %+v, want %+v", host, got, want)
++		}
++	}
++}
++

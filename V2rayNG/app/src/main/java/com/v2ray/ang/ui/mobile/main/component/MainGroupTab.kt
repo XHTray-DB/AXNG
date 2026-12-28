@@ -19,8 +19,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +42,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,7 +55,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.entities.ServersCache
+import com.v2ray.ang.R
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.vm.MainViewModel
+import android.text.format.Formatter
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.flow.StateFlow
 
 private val TAB_BAR_PADDING = 3.dp
@@ -85,30 +98,104 @@ fun GroupTabBar(
         border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = if (dark) 0.6f else 0.35f)),
         shadowElevation = 3.dp
     ) {
-        BoxWithConstraints {
-            val barPaddingPx = with(LocalDensity.current) { TAB_BAR_PADDING.roundToPx() }
-            val availablePx = constraints.maxWidth - 2 * barPaddingPx
-            Row(
-                Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(TAB_BAR_PADDING)
-            ) {
-                EqualOrNaturalTabsLayout(availablePx = availablePx) {
-                    groups.forEachIndexed { index, group ->
-                        key(group.id) {
-                            val serverFlow = remember(group.id, mainViewModel) {
-                                mainViewModel.serversForGroup(group.id)
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
+            BoxWithConstraints {
+                val barPaddingPx = with(LocalDensity.current) { TAB_BAR_PADDING.roundToPx() }
+                val availablePx = constraints.maxWidth - 2 * barPaddingPx
+                Row(
+                    Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(TAB_BAR_PADDING)
+                ) {
+                    EqualOrNaturalTabsLayout(availablePx = availablePx) {
+                        groups.forEachIndexed { index, group ->
+                            key(group.id) {
+                                val serverFlow = remember(group.id, mainViewModel) {
+                                    mainViewModel.serversForGroup(group.id)
+                                }
+                                GroupTabItem(
+                                    group = group,
+                                    selected = index == selectedIndex,
+                                    serverFlow = serverFlow,
+                                    onClick = { onTabClick(index) }
+                                )
                             }
-                            GroupTabItem(
-                                group = group,
-                                selected = index == selectedIndex,
-                                serverFlow = serverFlow,
-                                onClick = { onTabClick(index) }
-                            )
                         }
                     }
                 }
             }
+            SubscriptionUsageIndicator(groups.getOrNull(selectedIndex)?.id)
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionUsageIndicator(subscriptionId: String?) {
+    if (subscriptionId.isNullOrBlank()) return
+    val usage = MmkvManager.decodeSubscription(subscriptionId)?.usageInfo ?: return
+    if (usage.used <= 0L && usage.total <= 0L && usage.expire <= 0L) return
+
+    val context = LocalContext.current
+    val progressTarget = if (usage.total > 0) {
+        (usage.used.toDouble() / usage.total.toDouble()).coerceIn(0.0, 1.0).toFloat()
+    } else 0f
+    val progress by animateFloatAsState(progressTarget, animationSpec = tween(900), label = "subscriptionUsageProgress")
+    val colorTarget = when {
+        progressTarget >= 0.9f -> MaterialTheme.colorScheme.error
+        progressTarget >= 0.7f -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.secondary
+    }
+    val progressColor by animateColorAsState(colorTarget, animationSpec = tween(900), label = "subscriptionUsageColor")
+    val used = Formatter.formatShortFileSize(context, usage.used.coerceAtLeast(0L))
+    val usageText = if (usage.total > 0L) {
+        "$used / ${Formatter.formatShortFileSize(context, usage.total)}"
+    } else used
+    val expiryText = if (usage.expire > 0L) {
+        stringResource(
+            R.string.main_subscription_expires,
+            DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(usage.expire * 1000L)),
+        )
+    } else null
+
+    androidx.compose.foundation.layout.Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 1.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painter = painterResource(R.drawable.ic_subscriptions_24dp),
+                contentDescription = stringResource(R.string.main_subscription_used),
+                tint = progressColor,
+                modifier = Modifier.padding(end = 5.dp).width(16.dp),
+            )
+            Text(
+                text = "${stringResource(R.string.main_subscription_used)}: $usageText",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.weight(1f))
+            expiryText?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (usage.total > 0L) {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+                color = progressColor,
+                trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            )
         }
     }
 }

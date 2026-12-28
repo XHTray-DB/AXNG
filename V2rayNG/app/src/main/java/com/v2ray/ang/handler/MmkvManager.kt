@@ -25,9 +25,11 @@ import com.v2ray.ang.dto.entities.ServerAffiliationInfo
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.WebDavConfig
+import com.v2ray.ang.dto.entities.mergeXrayConnectionInfo
+import com.v2ray.ang.dto.entities.selectXrayServerGuid
 import com.v2ray.ang.enums.BalancerStrategyType
 import com.v2ray.ang.enums.EConfigType
-import com.v2ray.ang.extension.moveGuid
+import com.v2ray.ang.extension.moveItems
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.flow.collectLatest
@@ -48,6 +50,7 @@ object MmkvManager {
     private const val ID_ASSET = "ASSET"
     private const val ID_SETTING = "SETTING"
     private const val KEY_SELECTED_SERVER = "SELECTED_SERVER"
+    private const val KEY_LAST_SUCCESSFUL_XRAY_SERVER = "LAST_SUCCESSFUL_XRAY_SERVER"
     private const val KEY_ANG_CONFIGS = "ANG_CONFIGS"
     private const val KEY_SUB_SERVER_PREFIX = "SUB_SERVERS_"
     private const val KEY_SUB_IDS = "SUB_IDS"
@@ -90,11 +93,25 @@ object MmkvManager {
         }
     }
 
+    private inline fun <T> withServerAffiliationLock(block: () -> T): T {
+        return synchronized(serverAffStorage) {
+            serverAffStorage.lock()
+            try {
+                block()
+            } finally {
+                serverAffStorage.unlock()
+            }
+        }
+    }
+
     private fun removeProfilePayloads(guids: Collection<String>) {
         if (guids.isEmpty()) return
+        if (mainStorage.decodeString(KEY_LAST_SUCCESSFUL_XRAY_SERVER)?.let { it in guids } == true) {
+            mainStorage.remove(KEY_LAST_SUCCESSFUL_XRAY_SERVER)
+        }
         val keys = guids.toTypedArray()
         profileFullStorage.removeValuesForKeys(keys)
-        serverAffStorage.removeValuesForKeys(keys)
+        withServerAffiliationLock { serverAffStorage.removeValuesForKeys(keys) }
         serverRawStorage.removeValuesForKeys(keys)
     }
 
@@ -189,6 +206,52 @@ object MmkvManager {
         }
     }
 
+    private fun isIndexedServer(guid: String): Boolean =
+        guid.isNotBlank() && decodeServerConfig(guid) != null && decodeAllServerList().contains(guid)
+
+    /** Uses an explicit selection only while it remains in a stored server list. */
+    fun getPreferredXrayServerGuid(): String? = withProfileIndexLock {
+        selectXrayServerGuid(
+            selectedGuid = getSelectServer(),
+            lastSuccessfulGuid = mainStorage.decodeString(KEY_LAST_SUCCESSFUL_XRAY_SERVER),
+            profileExists = ::isIndexedServer,
+        )
+    }
+
+    /** Record only a profile that still exists; callers invoke this after a real successful Xray ping. */
+    fun markXrayServerSuccessful(guid: String) {
+        if (guid.isBlank()) return
+        withProfileIndexLock {
+            if (isIndexedServer(guid)) {
+                mainStorage.encode(KEY_LAST_SUCCESSFUL_XRAY_SERVER, guid)
+            }
+        }
+    }
+
+    /** Merge only valid, non-null Xray values without touching real/TCP server-list test delays. */
+    fun updateXrayConnectionCache(
+        guid: String,
+        pingMillis: Long? = null,
+        ipv4: String? = null,
+        ipv6: String? = null,
+        country: String? = null,
+    ) {
+        if (guid.isBlank()) return
+        if (!withProfileIndexLock { isIndexedServer(guid) }) return
+        withServerAffiliationLock {
+            if (decodeServerConfig(guid) == null) return@withServerAffiliationLock
+            val current = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
+            val merged = mergeXrayConnectionInfo(current, pingMillis, ipv4, ipv6, country)
+            if (merged != current) serverAffStorage.encode(guid, JsonUtil.toJson(merged))
+        }
+    }
+
+    private fun clearLastSuccessfulXrayServerIf(guid: String) {
+        if (mainStorage.decodeString(KEY_LAST_SUCCESSFUL_XRAY_SERVER) == guid) {
+            mainStorage.remove(KEY_LAST_SUCCESSFUL_XRAY_SERVER)
+        }
+    }
+
     /**
      * Encodes the server list for a given subscription.
      * Saves to the subscription's serverList (including default subscription for ungrouped servers).
@@ -203,10 +266,15 @@ object MmkvManager {
     }
 
     /** Reorder the complete stored index without replacing it with a filtered or stale UI snapshot. */
-    internal fun moveServerInGroup(groupId: String, fromGuid: String, toGuid: String): List<String>? =
+    internal fun moveServerInGroup(
+        groupId: String,
+        selectedGuids: Set<String>,
+        fromGuid: String,
+        toGuid: String,
+    ): List<String>? =
         withProfileIndexLock {
             val order = decodeServerList(groupId)
-            if (!order.moveGuid(fromGuid, toGuid)) return@withProfileIndexLock null
+            if (!order.moveItems(selectedGuids, fromGuid, toGuid) { it }) return@withProfileIndexLock null
             requireStorageWrite(persistServerList(order, groupId), "Failed to save profile order")
             order
         }
@@ -423,8 +491,9 @@ object MmkvManager {
         if (getSelectServer() == guid) {
             mainStorage.remove(KEY_SELECTED_SERVER)
         }
+        clearLastSuccessfulXrayServerIf(guid)
         profileFullStorage.remove(guid)
-        serverAffStorage.remove(guid)
+        withServerAffiliationLock { serverAffStorage.remove(guid) }
     }
 
     /**
@@ -441,8 +510,9 @@ object MmkvManager {
             if (getSelectServer() == guid) {
                 mainStorage.remove(KEY_SELECTED_SERVER)
             }
+            clearLastSuccessfulXrayServerIf(guid)
             profileFullStorage.remove(guid)
-            serverAffStorage.remove(guid)
+            withServerAffiliationLock { serverAffStorage.remove(guid) }
         }
 
         serverList.clear()
@@ -468,8 +538,9 @@ object MmkvManager {
             if (selectedServer == guid) {
                 mainStorage.remove(KEY_SELECTED_SERVER)
             }
+            clearLastSuccessfulXrayServerIf(guid)
             profileFullStorage.remove(guid)
-            serverAffStorage.remove(guid)
+            withServerAffiliationLock { serverAffStorage.remove(guid) }
             serverRawStorage.remove(guid)
         }
     }
@@ -491,31 +562,37 @@ object MmkvManager {
         return JsonUtil.fromJsonSafe(json, ServerAffiliationInfo::class.java)
     }
 
-    /**
-     * Encodes the server test delay in milliseconds.
-     *
-     * @param guid The server GUID.
-     * @param testResult The test delay in milliseconds.
-     */
-    fun encodeServerTestDelayMillis(guid: String, testResult: Long) {
+    /** Encodes the real or TCP test delay without disturbing the other result. */
+    fun encodeServerTestDelayMillis(guid: String, testResult: Long, onlyTcp: Boolean = false) {
         if (guid.isBlank()) {
             return
         }
-        val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
-        aff.testDelayMillis = testResult
-        serverAffStorage.encode(guid, JsonUtil.toJson(aff))
+        if (!withProfileIndexLock { isIndexedServer(guid) }) return
+        withServerAffiliationLock {
+            if (decodeServerConfig(guid) == null) return@withServerAffiliationLock
+            val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
+            if (onlyTcp) {
+                aff.tcpTestDelayMillis = testResult
+            } else {
+                aff.testDelayMillis = testResult
+            }
+            serverAffStorage.encode(guid, JsonUtil.toJson(aff))
+        }
     }
 
-    /**
-     * Clears all test delay results.
-     *
-     * @param keys The list of server GUIDs.
-     */
-    fun clearAllTestDelayResults(keys: List<String>?) {
-        keys?.forEach { key ->
-            decodeServerAffiliationInfo(key)?.let { aff ->
-                aff.testDelayMillis = 0
-                serverAffStorage.encode(key, JsonUtil.toJson(aff))
+    /** Clears only the requested kind of test result for the given server GUIDs. */
+    fun clearAllTestDelayResults(keys: List<String>?, onlyTcp: Boolean = false) {
+        withServerAffiliationLock {
+            keys?.forEach { key ->
+                if (decodeServerConfig(key) == null) return@forEach
+                decodeServerAffiliationInfo(key)?.let { aff ->
+                    if (onlyTcp) {
+                        aff.tcpTestDelayMillis = 0
+                    } else {
+                        aff.testDelayMillis = 0
+                    }
+                    serverAffStorage.encode(key, JsonUtil.toJson(aff))
+                }
             }
         }
     }
@@ -528,8 +605,9 @@ object MmkvManager {
     fun removeAllServer(): Int {
         val count = profileFullStorage.allKeys()?.count() ?: 0
         profileFullStorage.clearAll()
-        serverAffStorage.clearAll()
+        withServerAffiliationLock { serverAffStorage.clearAll() }
         serverRawStorage.clearAll()
+        mainStorage.remove(KEY_LAST_SUCCESSFUL_XRAY_SERVER)
 
         decodeSubscriptions().forEach { sub ->
             encodeServerList(mutableListOf(), sub.guid)
@@ -626,7 +704,7 @@ object MmkvManager {
             if (orphans.isNotEmpty()) {
                 val keys = orphans.toTypedArray()
                 profileFullStorage.removeValuesForKeys(keys)
-                serverAffStorage.removeValuesForKeys(keys)
+                withServerAffiliationLock { serverAffStorage.removeValuesForKeys(keys) }
                 serverRawStorage.removeValuesForKeys(keys)
             }
             orphans.size

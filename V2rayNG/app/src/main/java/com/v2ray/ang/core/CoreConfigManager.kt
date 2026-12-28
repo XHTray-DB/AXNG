@@ -99,9 +99,16 @@ object CoreConfigManager {
         val result = ConfigResult(true, configContext.guid, raw)
 
         val json = JsonUtil.parseString(raw)?.takeIf { it.isJsonObject }?.asJsonObject ?: return result
+        val legacySchemaError = legacyXrayOutboundSchemaError(
+            json.get("outbounds")?.takeIf { it.isJsonArray }?.asJsonArray,
+        )
+        if (legacySchemaError != null) {
+            return ConfigResult(false, configContext.guid, errorMessage = legacySchemaError)
+        }
+        IranDirectRouting.applyCustomConfig(json)
 
         // Inject or remove traffic statistics configuration based on user preference
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true) {
+        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED, true)) {
             if (!json.has("stats")) {
                 json.add("stats", JsonObject())
             }
@@ -230,11 +237,41 @@ object CoreConfigManager {
             }
         }
 
+        IranDirectRouting.apply(v2rayConfig)
         applyObservability(v2rayConfig, balancerStrategies)
         applySpeedDisabled(v2rayConfig)
         resolveOutboundDomainsToHosts(v2rayConfig)
+        routeAetherThroughXray(primaryResolvedOutbound.entry.profile, v2rayConfig)
 
         return v2rayConfig
+    }
+
+    /**
+     * An Aether profile with a finalMask or dialMode: adds the local SOCKS inbound Aether dials out through
+     * ([AetherRunner.EXIT_PORT], told to it as --upstream), the freedom exit-node with that finalMask and
+     * dialMode, and a first rule sending that inbound to it.
+     */
+    private fun routeAetherThroughXray(profile: com.v2ray.ang.dto.entities.ProfileItem, v2rayConfig: V2rayConfig) {
+        if (profile.configType != EConfigType.AETHER || !AetherRunner.usesExitNode(profile)) return
+        val port = AetherRunner.EXIT_PORT
+        if (v2rayConfig.inbounds.any { it.port == port } || v2rayConfig.outbounds.any { it.tag == AppConfig.TAG_EXIT_NODE }) return
+        v2rayConfig.inbounds.add(
+            V2rayConfig.InboundBean(
+                tag = AppConfig.TAG_SECONDARY_SOCKS,
+                port = port,
+                protocol = "mixed",
+                listen = AppConfig.LOOPBACK,
+                settings = V2rayConfig.InboundBean.InSettingsBean(udp = true),
+            )
+        )
+        v2rayConfig.outbounds.add(CoreOutboundBuilder.toOutboundAetherExit(profile))
+        v2rayConfig.routing.rules.add(
+            0,
+            V2rayConfig.RoutingBean.RulesBean(
+                inboundTag = listOf(AppConfig.TAG_SECONDARY_SOCKS),
+                outboundTag = AppConfig.TAG_EXIT_NODE,
+            )
+        )
     }
 
     /**
@@ -476,8 +513,30 @@ object CoreConfigManager {
         return ConfigResult(
             status = true,
             guid = configContext.guid,
-            content = JsonUtil.toJsonPretty(v2rayConfig) ?: ""
+            content = applyGlobalCoreExtra(JsonUtil.toJsonPretty(v2rayConfig) ?: "")
         )
+    }
+
+    /** Overlay user-defined core-only fields: dns.* keys and freedom "close" block. */
+    private fun applyGlobalCoreExtra(json: String): String {
+        val extra = JsonUtil.parseString(MmkvManager.decodeSettingsString(AppConfig.PREF_CORE_GLOBAL_EXTRA)) ?: return json
+        val root = JsonUtil.parseString(json) ?: return json
+        extra.get("dns")?.takeIf { it.isJsonObject }?.asJsonObject?.let { d ->
+            root.get("dns")?.takeIf { it.isJsonObject }?.asJsonObject?.let { dns ->
+                d.entrySet().forEach { dns.add(it.key, it.value) }
+            }
+        }
+        extra.get("freedomClose")?.takeIf { it.isJsonObject }?.let { c ->
+            root.get("outbounds")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { ob ->
+                val o = ob.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
+                if (o.get("protocol")?.asString == "freedom") {
+                    val st = o.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
+                        ?: JsonObject().also { o.add("settings", it) }
+                    st.add("close", c)
+                }
+            }
+        }
+        return JsonUtil.toJsonPretty(root) ?: json
     }
 
     /**
@@ -734,7 +793,7 @@ object CoreConfigManager {
      * Remove speed-test runtime sections when the feature is disabled.
      */
     private fun applySpeedDisabled(v2rayConfig: V2rayConfig) {
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) != true) {
+        if (!MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED, true)) {
             v2rayConfig.stats = null
             v2rayConfig.policy?.system = null
         }
@@ -1161,10 +1220,10 @@ object CoreConfigManager {
         entry: ProfileEntry,
     ): V2rayConfig.OutboundBean? {
         if (entry.profile.configType == EConfigType.CUSTOM_OUTBOUND) {
-            MmkvManager.decodeServerRaw(entry.guid)?.let {
-                return JsonUtil.fromJsonSafe(it, V2rayConfig.OutboundBean::class.java)
-            }
-            return null
+            val raw = MmkvManager.decodeServerRaw(entry.guid) ?: return null
+            val json = JsonUtil.parseString(raw)?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+            legacyXrayOutboundSchemaError(JsonArray().apply { add(json) })?.let { throw IllegalArgumentException(it) }
+            return JsonUtil.fromJsonSafe(raw, V2rayConfig.OutboundBean::class.java)
 
         }
         return CoreOutboundBuilder.convert(entry.profile)

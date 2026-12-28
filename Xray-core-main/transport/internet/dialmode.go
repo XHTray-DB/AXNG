@@ -1,0 +1,272 @@
+package internet
+
+import (
+	mrand "math/rand/v2"
+	"strconv"
+	"strings"
+
+	"github.com/xtls/xray-core/common/errors"
+	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/transport/internet/decoy"
+	"github.com/xtls/xray-core/transport/internet/tcpspoofing"
+)
+
+// dialMode is a ";"-separated list of options applied to the first writes of a dialed TCP
+// connection; unknown options are rejected before any dial. The options are the "oob" and
+// "ttl" families below. An "oob" and a "ttl" option can be used together, and then each
+// leading write gets both its oob step and its ttl step, e.g. "oob.9,8;ttl.1,10" sends the
+// first write with TTL 1 and urgent byte 9, the second with TTL 10 and urgent byte 8, and
+// the rest normally.
+const dialModeSeparator = ";"
+
+// The "oob" options append one byte to each of the first writes and flag that write as
+// urgent (TCP out-of-band) data, using the i-th listed byte for the i-th write, then stop
+// (later writes pass through untouched). Each byte is 0..255: "oob.0" appends 0x00 to the
+// first write only; "oob.0,32,65" appends 0x00, 0x20, 0x41 to the first three writes.
+// Each urgent write after the first waits until the peer has acknowledged everything sent
+// so far (where the OS reports it: Windows 10 1703+, Linux, Android and macOS), so it
+// reaches the peer about a round trip after the previous urgent byte, never before it: the
+// peer keeps one urgent mark, and a newer one that arrives before its program has read up
+// to the older byte leaves that byte in the stream. The fragment pieces of a ClientHello,
+// for example, then go out about a round trip apart. The acknowledgment is checked every
+// 30 ms; when it hasn't come after 5 s, the write fails.
+//
+// The "ttl" options send each of the first writes with its own IP TTL (the hop limit, for
+// IPv6), using the i-th listed value (1..255) for the i-th write. The TTL goes back to the
+// connection's default 1 ms after that write, when its data has normally left the socket
+// (a warning is logged if it hasn't), so later writes and every retransmission use the
+// default: "ttl.1,10" sends the first write with TTL 1 and the second with TTL 10.
+//
+// In either list, "_" in place of a value leaves that write untouched while still counting
+// as one of the leading writes, so "oob.0,_,12" tags the first and third writes and sends
+// the second as is.
+//
+// "oob"/"ttl" apply to any remote IP family; "oob4"/"ttl4" only when the dialed
+// connection's remote IP is IPv4; "oob6"/"ttl6" only when it is IPv6. "oob" can't be
+// combined with "oob4"/"oob6", nor "ttl" with "ttl4"/"ttl6", e.g. "oob4.0,0;oob6.5,_,8"
+// sends oob.0,0 on IPv4 and oob.5,_,8 on IPv6.
+//
+// "Decoy222.[strict.][<method>.]<drop>.<name>" sends, before a TLS ClientHello, a decoy whose
+// SNI is <name> and that reaches the middlebox but dies before the server; the kernel's
+// retransmission then carries the real ClientHello. Linux and Android, no root; see
+// decoy.Parse for the parts: "Decoy222.auto.chatgpt.com", "Decoy222.fullhello.17.chatgpt.com".
+// Not with "oob" or "ttl", and not under a finalmask that splits the ClientHello (fragment).
+const (
+	oobDialModeName      = "oob"
+	ttlDialModeName      = "ttl"
+	decoy222DialModeName = "Decoy222"
+	tcpSpoofingDialModeName = "TCP-Spoofing"
+)
+
+// dialModePassthroughToken, in place of a value in a list, leaves the write at its
+// position untouched.
+const dialModePassthroughToken = "_"
+
+// dialStep is one entry of an oob or ttl list: the value for that write (the byte to
+// append for oob, the TTL for ttl) or, for dialModePassthroughToken, a passthrough that
+// leaves the write as is.
+type dialStep struct {
+	passthrough bool
+	v           byte
+}
+
+// dialModeOption is one parsed option: an IP-family filter plus the per-write steps.
+type dialModeOption struct {
+	onlyIPv4 bool
+	onlyIPv6 bool
+	steps    []dialStep
+}
+
+// appliesTo reports whether this option applies to a connection whose remote IP is IPv6
+// (ipv6) or IPv4 (!ipv6). An unfiltered option applies to both.
+func (o dialModeOption) appliesTo(ipv6 bool) bool {
+	switch {
+	case o.onlyIPv4:
+		return !ipv6
+	case o.onlyIPv6:
+		return ipv6
+	default:
+		return true
+	}
+}
+
+// dialModeOptions holds the parsed oob, ttl and Decoy222 options of a dialMode.
+type dialModeOptions struct {
+	oob     []dialModeOption
+	ttl     []dialModeOption
+	fakeSni *decoy.Option
+	tcpSpoofing *tcpspoofing.Option
+}
+
+// CheckDialMode validates a dialMode that names "Decoy222" when the config is built, so a
+// typo fails the load and not every dial; any other value is passed through as before.
+// spoof reports a "Decoy222" option, which has needs of its own.
+func CheckDialMode(dialMode string) (spoof bool, err error) {
+	if lower := strings.ToLower(dialMode); !strings.Contains(lower, strings.ToLower(decoy222DialModeName)) && !strings.Contains(lower, strings.ToLower(tcpSpoofingDialModeName)) {
+		return false, nil
+	}
+	for _, alt := range strings.Split(dialMode, dialModeAltSeparator) {
+		opts, err := parseDialModeOne(alt)
+		if err != nil {
+			return false, err
+		}
+		spoof = spoof || opts.fakeSni != nil
+	}
+	return spoof, nil
+}
+
+// dialModeAltSeparator splits a dialMode into alternatives, one of which is picked at random
+// for each dial, e.g. "oob.0||ttl.10||" (an empty alternative leaves that dial untouched) or
+// "Decoy222.auto.a.com||oob.0". All alternatives are validated on every dial.
+const dialModeAltSeparator = "||"
+
+// parseDialMode parses a dialMode; with "||" alternatives it picks one at random.
+func parseDialMode(dialMode string) (*dialModeOptions, error) {
+	alts := strings.Split(dialMode, dialModeAltSeparator)
+	if len(alts) == 1 {
+		return parseDialModeOne(dialMode)
+	}
+	all := make([]*dialModeOptions, 0, len(alts))
+	for _, alt := range alts {
+		opts, err := parseDialModeOne(alt)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, opts)
+	}
+	return all[mrand.IntN(len(all))], nil
+}
+
+// parseDialModeOne splits one alternative into its ";"-separated options and parses each. Within
+// the oob options, and within the ttl options, the unfiltered form can't be combined with
+// the IPv4/IPv6 forms, and each IP family can carry at most one option.
+func parseDialModeOne(dialMode string) (*dialModeOptions, error) {
+	opts := &dialModeOptions{}
+	if dialMode == "" {
+		return opts, nil // an empty alternative: no trick for this dial
+	}
+	seen := map[string]bool{} // option name plus family, e.g. "oob", "ttl4"
+	for _, entry := range strings.Split(dialMode, dialModeSeparator) {
+		if value, ok := strings.CutPrefix(entry, tcpSpoofingDialModeName+"."); ok {
+			if opts.tcpSpoofing, ok = tcpspoofing.Parse(value); !ok || seen[tcpSpoofingDialModeName] {
+				return nil, errors.New(`invalid dialMode, want "TCP-Spoofing.<domain>" once: `, dialMode)
+			}
+			seen[tcpSpoofingDialModeName] = true
+			continue
+		}
+		if value, ok := strings.CutPrefix(entry, decoy222DialModeName+"."); ok {
+			if opts.fakeSni, ok = decoy.Parse(value); !ok || seen[decoy222DialModeName] {
+				return nil, errors.New(`invalid dialMode, want "Decoy222.[strict.][clienthello|fullhello|hellostart|hostname|hex.]<auto|auto-ipopt|1..255|ipopt|md5>.<domain or hex>" once: `, dialMode)
+			}
+			seen[decoy222DialModeName] = true
+			continue
+		}
+		name, family, list, ok := splitDialModeOption(entry)
+		if !ok {
+			return nil, errors.New("unsupported dialMode: ", dialMode)
+		}
+		if seen[name+family] {
+			return nil, errors.New("duplicate ", name+family, " option in dialMode: ", dialMode)
+		}
+		seen[name+family] = true
+		minValue := 0
+		if name == ttlDialModeName {
+			minValue = 1
+		}
+		steps, err := parseDialModeList(list, minValue, dialMode)
+		if err != nil {
+			return nil, err
+		}
+		o := dialModeOption{onlyIPv4: family == "4", onlyIPv6: family == "6", steps: steps}
+		if name == oobDialModeName {
+			opts.oob = append(opts.oob, o)
+		} else {
+			opts.ttl = append(opts.ttl, o)
+		}
+	}
+	for _, name := range []string{oobDialModeName, ttlDialModeName} {
+		if seen[name] && (seen[name+"4"] || seen[name+"6"]) {
+			return nil, errors.New(`dialMode: "`, name, `" can't be combined with "`, name, `4"/"`, name, `6": `, dialMode)
+		}
+	}
+	if opts.fakeSni != nil && len(seen) > 1 {
+		return nil, errors.New(`dialMode: "Decoy222" can't be combined with "oob" or "ttl": `, dialMode)
+	}
+	return opts, nil
+}
+
+// splitDialModeOption splits "<name>[4|6].<list>" into its name, its IP family ("", "4"
+// or "6") and its list.
+func splitDialModeOption(entry string) (name, family, list string, ok bool) {
+	head, list, found := strings.Cut(entry, ".")
+	if !found {
+		return "", "", "", false
+	}
+	for _, name := range []string{oobDialModeName, ttlDialModeName} {
+		switch head {
+		case name:
+			return name, "", list, true
+		case name + "4":
+			return name, "4", list, true
+		case name + "6":
+			return name, "6", list, true
+		}
+	}
+	return "", "", "", false
+}
+
+// parseDialModeList parses a "<v1>,<v2>,..." list (one entry per leading write): a value
+// minValue..255, or dialModePassthroughToken to leave that write untouched.
+func parseDialModeList(list string, minValue int, dialMode string) ([]dialStep, error) {
+	if list == "" {
+		return nil, errors.New("invalid dialMode: ", dialMode)
+	}
+	parts := strings.Split(list, ",")
+	steps := make([]dialStep, 0, len(parts))
+	for _, part := range parts {
+		if part == dialModePassthroughToken {
+			steps = append(steps, dialStep{passthrough: true})
+			continue
+		}
+		n, err := strconv.Atoi(part)
+		if err != nil || n < minValue || n > 255 {
+			return nil, errors.New("invalid dialMode: ", dialMode)
+		}
+		steps = append(steps, dialStep{v: byte(n)})
+	}
+	return steps, nil
+}
+
+// forFamily returns the steps of the option among opts that applies to a connection whose
+// remote IP is IPv6 (ipv6) or IPv4 (!ipv6), or nil when none does.
+func forFamily(opts []dialModeOption, ipv6 bool) []dialStep {
+	for _, o := range opts {
+		if o.appliesTo(ipv6) {
+			return o.steps
+		}
+	}
+	return nil
+}
+
+// addrIsIPv6 reports whether addr's IP is IPv6 (IPv4 and IPv4-mapped count as IPv4).
+func addrIsIPv6(addr net.Addr) bool {
+	var ip net.IP
+	switch a := addr.(type) {
+	case *net.TCPAddr:
+		ip = a.IP
+	case *net.UDPAddr:
+		ip = a.IP
+	case *net.IPAddr:
+		ip = a.IP
+	default:
+		if addr == nil {
+			return false
+		}
+		host, _, err := net.SplitHostPort(addr.String())
+		if err != nil {
+			host = addr.String()
+		}
+		ip = net.ParseIP(host)
+	}
+	return ip != nil && ip.To4() == nil
+}

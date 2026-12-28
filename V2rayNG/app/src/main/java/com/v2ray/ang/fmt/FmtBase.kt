@@ -71,6 +71,9 @@ open class FmtBase {
         config.xhttpMode = queryParam["mode"]
         config.xhttpExtra = queryParam["extra"]
         config.finalMask = queryParam["fm"]
+        config.dialMode = queryParam["dialMode"]
+        config.tcpUserTimeout = com.v2ray.ang.core.TcpUserTimeoutRule.parse(queryParam["tut"])
+        config.coreExtra = queryParam["ce"]
 
         config.security = queryParam["security"]
         if (config.security != AppConfig.TLS && config.security != AppConfig.REALITY) {
@@ -89,6 +92,11 @@ open class FmtBase {
         config.echConfigList = queryParam["ech"]
         config.verifyPeerCertByName = queryParam["vcn"]
         config.pinnedCA256 = queryParam["pcs"]
+        config.cipherSuites = queryParam["cs"]?.nullIfBlank()
+        config.curvePreferences = queryParam["cv"]?.nullIfBlank()
+        config.sessionResumption = queryParam["sr"]?.let { it == "1" || it.equals("true", true) }?.takeIf { it }
+        config.echOutbound = queryParam["eo"]?.nullIfBlank()
+        config.targetStrategy = queryParam["ts"]?.nullIfBlank()
         config.publicKey = queryParam["pbk"]
         config.shortId = queryParam["sid"]
         config.spiderX = queryParam["spx"]
@@ -110,6 +118,11 @@ open class FmtBase {
         config.echConfigList?.nullIfBlank()?.let { dicQuery["ech"] = it }
         config.verifyPeerCertByName?.nullIfBlank()?.let { dicQuery["vcn"] = it }
         config.pinnedCA256?.nullIfBlank()?.let { dicQuery["pcs"] = it }
+        config.cipherSuites?.nullIfBlank()?.let { dicQuery["cs"] = it }
+        config.curvePreferences?.nullIfBlank()?.let { dicQuery["cv"] = it }
+        if (config.sessionResumption == true) dicQuery["sr"] = "1"
+        config.echOutbound?.nullIfBlank()?.let { dicQuery["eo"] = it }
+        config.targetStrategy?.nullIfBlank()?.let { dicQuery["ts"] = it }
         config.fingerPrint?.nullIfBlank()?.let { dicQuery["fp"] = it }
         config.publicKey?.nullIfBlank()?.let { dicQuery["pbk"] = it }
         config.shortId?.nullIfBlank()?.let { dicQuery["sid"] = it }
@@ -117,6 +130,9 @@ open class FmtBase {
         config.mldsa65Verify?.nullIfBlank()?.let { dicQuery["pqv"] = it }
         config.flow?.nullIfBlank()?.let { dicQuery["flow"] = it }
         config.finalMask?.nullIfBlank()?.let { dicQuery["fm"] = it }
+        config.dialMode?.nullIfBlank()?.let { dicQuery["dialMode"] = it }
+        com.v2ray.ang.core.TcpUserTimeoutRule.valueOf(config)?.let { dicQuery["tut"] = it.toString() }
+        config.coreExtra?.nullIfBlank()?.let { dicQuery["ce"] = it }
         config.kcpMtu?.let { dicQuery["mtu"] = it.toString() }
         config.kcpTti?.let { dicQuery["tti"] = it.toString() }
         // Add two keys for compatibility: "insecure" and "allowInsecure"

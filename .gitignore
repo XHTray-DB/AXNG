@@ -24,6 +24,14 @@ V2rayNG/local.properties
 
 # Ignore prebuilt native libraries (built from submodules by compile-hevtun.sh / AndroidLibXrayLite)
 V2rayNG/app/libs
+libs-aether/
+libs-psiphon/
+libs-pt/
+V2rayNG/app/src/main/assets/psiphon_servers.dat
+V2rayNG/app/src/main/assets/psiphon_servers.stamp
+V2rayNG/app/src/main/assets/licenses/tunnel-engine/
+V2rayNG/app/src/main/assets/licenses/psiphon/
+V2rayNG/app/src/main/assets/licenses/tor/
 
 # Ignore APK and AAR files
 *.apk

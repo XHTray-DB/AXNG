@@ -2,6 +2,10 @@ package com.v2ray.ang.ui.mobile.server
 
 import android.os.Bundle
 import android.view.WindowManager.LayoutParams
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -123,12 +127,26 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                 onValueChange = { state.remarks = it },
                 isError = state.isRemarksError
             )
-            FormTextField(
-                label = stringResource(R.string.server_lab_address),
-                value = state.address,
-                onValueChange = { state.address = it },
-                isError = state.isAddressError
-            )
+            var showScanner by rememberSaveable { mutableStateOf(false) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    FormTextField(
+                        label = stringResource(R.string.server_lab_address),
+                        value = state.address,
+                        onValueChange = { state.address = it },
+                        isError = state.isAddressError
+                    )
+                }
+                TextButton(onClick = { showScanner = true }) { Text("CDN Scanner") }
+            }
+            if (showScanner) {
+                CdnScannerDialog(
+                    port = state.port.toIntOrNull() ?: 443,
+                    onApply = { state.address = it },
+                    onPick = { state.address = it; showScanner = false },
+                    onDismiss = { showScanner = false }
+                )
+            }
             FormTextField(
                 label = stringResource(R.string.server_lab_port),
                 value = state.port,
@@ -136,6 +154,8 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                 keyboardType = KeyboardType.Number,
                 isError = state.isPortError
             )
+            DialModeField(state.dialMode) { state.dialMode = it }
+            TcpUserTimeoutField(state)
         }
     }
 
@@ -320,11 +340,8 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     keyboardType = KeyboardType.Number
                 )
             }
-            FormTextField(
-                stringResource(R.string.server_lab_final_mask),
-                state.finalMask,
-                { state.finalMask = it }
-            )
+            FinalMaskField(state.finalMask) { state.finalMask = it }
+            CoreExtraFields(state.coreExtra) { state.coreExtra = it }
             if (state.network == NetworkType.WS.type || state.network == NetworkType.XHTTP.type) {
                 FormDropdownField(
                     stringResource(R.string.server_lab_browser_dialer),
@@ -333,6 +350,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     { state.browserDialerMode = it }
                 )
             }
+            TargetStrategyField(state.targetStrategy) { state.targetStrategy = it }
         }
     }
 
@@ -389,11 +407,23 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     options.alpnOptions,
                     { state.alpn = it }
                 )
+                CipherSuitesField(state.cipherSuites) { state.cipherSuites = it }
+                CurvePreferencesField(state.curvePreferences) { state.curvePreferences = it }
+                SettingsSwitchItem(
+                    title = stringResource(R.string.server_lab_session_resumption),
+                    checked = state.sessionResumption,
+                    onCheckedChange = { state.sessionResumption = it }
+                )
                 if (showEchConfigList) {
                     FormTextField(
                         stringResource(R.string.server_lab_ech_config_list),
                         state.echConfigList,
                         { state.echConfigList = it }
+                    )
+                    FormTextField(
+                        stringResource(R.string.server_lab_ech_outbound),
+                        state.echOutbound,
+                        { state.echOutbound = it }
                     )
                 }
                 FormTextField(
@@ -536,4 +566,17 @@ abstract class BaseServerActivity : BaseComponentActivity() {
             finishDeleted(deletedGuid)
         }
     }
+}
+
+
+/** tcpUserTimeout (ms) goes to sockopt like dialMode, but Xray sets it on TCP sockets only. */
+@Composable
+internal fun TcpUserTimeoutField(state: ServerUiState) {
+    if (!state.tcpUserTimeoutApplies) return
+    FormTextField(
+        stringResource(R.string.server_lab_tcp_user_timeout),
+        state.tcpUserTimeout,
+        { state.tcpUserTimeout = it },
+        keyboardType = KeyboardType.Number
+    )
 }

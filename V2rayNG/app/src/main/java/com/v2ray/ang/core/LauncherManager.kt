@@ -73,6 +73,7 @@ object LauncherManager {
         // Note: isRunning check is removed here to avoid loading Native libraries in the UI process.
         // The check is performed in CoreServiceManager when the service starts in the daemon process.
 
+        val appContext = context.applicationContext
         val guid = MmkvManager.getSelectServer()
             ?: run {
                 LogUtil.e(AppConfig.TAG, "LauncherManager: No server selected")
@@ -93,49 +94,58 @@ object LauncherManager {
             error(context.getString(R.string.toast_config_file_invalid))
         }
 
-        SettingsManager.refreshRuntimeSocksPort()
-
-        if (config.insecure == true && config.pinnedCA256.isNullOrEmpty()) {
-            context.toastError(R.string.toast_allow_insecure_deprecated)
-            Utils.setClipboard(context, context.getString(R.string.toast_allow_insecure_deprecated))
-        }
-
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING)) {
-            context.toast(R.string.toast_warning_pref_proxysharing_short)
-        } else {
-            context.toast(R.string.toast_services_start)
-        }
-
         val isRootMode = SettingsManager.isRootMode()
         if (isRootMode && !RootManager.isRootAvailable()) {
             LogUtil.e(AppConfig.TAG, "LauncherManager: root mode requires root but none available")
-            error(context.getString(R.string.toast_root_required))
+            error(appContext.getString(R.string.toast_root_required))
         }
 
         val intent = if (isRootMode) {
             LogUtil.i(AppConfig.TAG, "LauncherManager: Starting Root service")
-            Intent(context.applicationContext, CoreRootService::class.java)
+            Intent(appContext, CoreRootService::class.java)
         } else if (SettingsManager.isVpnMode()) {
             LogUtil.i(AppConfig.TAG, "LauncherManager: Starting VPN service")
-            Intent(context.applicationContext, CoreVpnService::class.java)
+            Intent(appContext, CoreVpnService::class.java)
         } else {
             LogUtil.i(AppConfig.TAG, "LauncherManager: Starting Proxy service")
-            Intent(context.applicationContext, CoreProxyOnlyService::class.java)
+            Intent(appContext, CoreProxyOnlyService::class.java)
         }
 
+        FireVpnHandoff.stopBeforeXray(
+            appContext,
+            onStopped = {
+                SettingsManager.refreshRuntimeSocksPort()
+                if (config.insecure == true && config.pinnedCA256.isNullOrEmpty()) {
+                    appContext.toastError(R.string.toast_allow_insecure_deprecated)
+                    Utils.setClipboard(appContext, appContext.getString(R.string.toast_allow_insecure_deprecated))
+                }
+                if (MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING)) {
+                    appContext.toast(R.string.toast_warning_pref_proxysharing_short)
+                } else {
+                    appContext.toast(R.string.toast_services_start)
+                }
+                startPreparedService(appContext, intent)
+            },
+            onFailure = { appContext.toast(it) },
+        )
+    }
+
+    private fun startPreparedService(context: Context, intent: Intent) {
         try {
             ContextCompat.startForegroundService(context, intent)
         } catch (e: SecurityException) {
             LogUtil.e(AppConfig.TAG, "LauncherManager: Missing permission to start foreground service", e)
-            throw IllegalStateException(e.message ?: e.javaClass.simpleName, e)
+            context.toast(e.message ?: e.javaClass.simpleName)
         } catch (e: RuntimeException) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 e.javaClass.name == "android.app.ForegroundServiceStartNotAllowedException"
             ) {
                 LogUtil.e(AppConfig.TAG, "LauncherManager: Foreground service start not allowed", e)
-                throw IllegalStateException(e.message ?: e.javaClass.simpleName, e)
+                context.toast(e.message ?: e.javaClass.simpleName)
+            } else {
+                LogUtil.e(AppConfig.TAG, "LauncherManager: ${e.message}", e)
+                context.toast(e.message ?: e.javaClass.simpleName)
             }
-            throw e
         }
     }
 }

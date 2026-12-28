@@ -48,6 +48,8 @@ data class ProfileItem(
     var xdriveSecrets: String? = null,
     var xdriveExtra: String? = null,
     var finalMask: String? = null,
+    var coreExtra: String? = null,
+    var aetherConfig: String? = null,
 
     var security: String? = null,
     var sni: String? = null,
@@ -57,6 +59,11 @@ data class ProfileItem(
     var echConfigList: String? = null,
     var verifyPeerCertByName: String? = null,
     var pinnedCA256: String? = null,
+    var cipherSuites: String? = null,
+    var curvePreferences: String? = null,
+    var sessionResumption: Boolean? = null,
+    var echOutbound: String? = null,
+    var targetStrategy: String? = null,
 
     var publicKey: String? = null,
     var shortId: String? = null,
@@ -91,6 +98,15 @@ data class ProfileItem(
     var proxyChainProfileList: List<String>? = null,
 
     var browserDialerMode: String? = null,
+
+    /** Xray sockopt.dialMode (oob/ttl/Decoy222 DPI tricks). For Aether it applies to the exit-node. */
+    var dialMode: String? = null,
+
+    /** Xray sockopt.tcpUserTimeout in milliseconds (TCP only, see TcpUserTimeoutRule); null when unset. */
+    var tcpUserTimeout: Int? = null,
+
+    /** Aether only: remarks of the profile whose outbound is the exit-node; null means freedom. */
+    var aetherExitNode: String? = null,
 ) {
 
     companion object {
