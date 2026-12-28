@@ -1,16 +1,36 @@
 package com.v2ray.ang.core
 
 import com.google.gson.JsonObject
+import com.tencent.mmkv.MMKV
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.NetworkType
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.JsonUtil
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito
+import org.mockito.Mockito.mockStatic
 
 class CoreOutboundBuilderMuxTest {
+
+    companion object {
+        private val settingsStorage = Mockito.mock(MMKV::class.java)
+
+        @BeforeAll
+        @JvmStatic
+        fun initializeSettingsStorage() {
+            mockStatic(MMKV::class.java).use { mmkvStatic ->
+                mmkvStatic.`when`<MMKV> {
+                    MMKV.mmkvWithID("SETTING", MMKV.MULTI_PROCESS_MODE)
+                }.thenReturn(settingsStorage)
+                MmkvManager.decodeSettingsString("test-initialize")
+            }
+        }
+    }
 
     private fun profile(configType: EConfigType = EConfigType.VMESS) =
         ProfileItem.create(configType).apply {
