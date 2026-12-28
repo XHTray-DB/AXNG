@@ -23,7 +23,7 @@ internal fun legacyXrayOutboundSchemaError(outbounds: JsonArray?): String? {
             return "$label uses legacy top-level `mux`; Xray 26.12+ requires `settings.multiplex`. No automatic conversion was applied."
         }
 
-        val settings = outbound.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+        val settings = outbound.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEachIndexed
         if (protocol in setOf("vless", "vmess") && settings.has("vnext")) {
             return "$label uses legacy `settings.vnext`; Xray 26.12+ requires flat `settings.address`, `port`, and user fields. No automatic conversion was applied."
         }
