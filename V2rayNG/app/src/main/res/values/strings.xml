@@ -616,6 +616,7 @@
     <string name="main_home_connect_using">Connect using</string>
     <string name="main_home_select_xray_server">Select Xray server</string>
     <string name="main_home_open_firevpn_servers">Open FireVPN server settings</string>
+    <string name="main_home_all_servers">All servers</string>
     <string name="main_home_latency">Latency</string>
     <string name="main_home_ip">IP</string>
     <string name="main_home_tap_to_test">Tap to test</string>
