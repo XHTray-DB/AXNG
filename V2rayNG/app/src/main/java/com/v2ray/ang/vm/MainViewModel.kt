@@ -246,11 +246,17 @@ class MainViewModel(
 
     private fun handleServiceEvent(event: MainServiceEvent) {
         when (event) {
-            MainServiceEvent.StateRunning -> updateRunningState(true, clearTestingText = false)
+            MainServiceEvent.StateRunning -> {
+                val shouldTestRestoredConnection =
+                    !uiState.value.isRunning && !uiState.value.isStartingConnection
+                updateRunningState(true, clearTestingText = false)
+                if (shouldTestRestoredConnection) testCurrentServerRealPing()
+            }
             MainServiceEvent.StateNotRunning -> updateRunningState(false, clearTestingText = false)
             MainServiceEvent.StateStartSuccess -> {
                 toastSuccess(R.string.toast_services_success)
                 updateRunningState(true)
+                testCurrentServerRealPing()
             }
 
             is MainServiceEvent.StateStartFailure -> {
@@ -264,8 +270,16 @@ class MainViewModel(
 
             MainServiceEvent.StateStopSuccess -> updateRunningState(false)
             is MainServiceEvent.MeasureDelayResult -> {
+                if (!testRequests.isCurrent(event.requestId)) return
                 if (!uiState.value.isRunning) return
-                _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result)) }
+                _uiState.update {
+                    it.copy(
+                        isStartingConnection = false,
+                        hasConnectionTest = true,
+                        isTesting = false,
+                        status = MainStatus.ConnectionTest(event.result),
+                    )
+                }
             }
 
             is MainServiceEvent.MeasureConfigSuccess -> {
@@ -291,7 +305,7 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureDelayCancelled -> {
-                //if (testRequests.completeCurrent(event.requestId)) resetTestStatus()
+                if (testRequests.completeCurrent(event.requestId)) resetTestStatus()
             }
 
             is MainServiceEvent.MeasureConfigCancelled -> {
@@ -1020,8 +1034,9 @@ class MainViewModel(
 
     fun testCurrentServerRealPing() {
         if (!uiState.value.isRunning) return
+        val requestId = testRequests.beginCurrent()
         _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
-        testCurrentServerRealPingService("")
+        testCurrentServerRealPingService(requestId)
     }
 
     private fun onTestsFinished(requestId: String) {
@@ -1056,11 +1071,30 @@ class MainViewModel(
     }
 
     // ---------- Running state ----------
+    fun setConnectionStartPending(pending: Boolean) {
+        if (pending) testRequests.invalidateCurrent()
+        _uiState.update { state ->
+            if (!pending && !state.isStartingConnection) return@update state
+            state.copy(
+                isStartingConnection = pending,
+                hasConnectionTest = if (pending) false else state.hasConnectionTest,
+                isTesting = if (pending) false else state.isTesting,
+                status = when {
+                    pending -> MainStatus.Connected
+                    state.isRunning -> state.status
+                    else -> MainStatus.Disconnected
+                },
+            )
+        }
+    }
+
     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
-        if (!running || clearTestingText) testRequests.invalidateCurrent()
+        if (!running || clearTestingText || !uiState.value.isRunning) testRequests.invalidateCurrent()
         _uiState.update { state ->
             state.copy(
                 isRunning = running,
+                isStartingConnection = false,
+                hasConnectionTest = if (!running || !state.isRunning) false else state.hasConnectionTest,
                 isTesting = testRequests.isTesting,
                 status = if (!clearTestingText && state.isRunning == running) state.status
                 else if (running) MainStatus.Connected else MainStatus.Disconnected
@@ -1194,7 +1228,7 @@ class MainViewModel(
         MessageHelper.sendMsg2ServiceForResult(app, AppConfig.MSG_MEASURE_DELAY, requestId) { handled ->
             if (!handled) {
                 viewModelScope.launch {
-                    _uiState.update { it.copy(isTesting = false) }
+                    if (testRequests.completeCurrent(requestId)) resetTestStatus()
                 }
             }
         }

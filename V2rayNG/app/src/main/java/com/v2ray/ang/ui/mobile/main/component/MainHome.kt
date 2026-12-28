@@ -54,6 +54,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun MainHome(
     isRunning: Boolean,
+    isStartingConnection: Boolean,
+    hasXrayConnectionTest: Boolean,
     selectedGuid: String?,
     displayText: String,
     upBytesPerSec: Long,
@@ -63,6 +65,8 @@ internal fun MainHome(
     fireVpnHomeStatus: FireVpnHomeStatus?,
     fireVpnTestRunning: Boolean,
     fireVpnTestFailed: Boolean,
+    fireVpnTestReturned: Boolean,
+    fireVpnConnectRequested: Boolean,
     selectedEngine: MainConnectionEngine,
     onSelectEngine: (MainConnectionEngine) -> Unit,
     onToggle: () -> Unit,
@@ -94,6 +98,16 @@ internal fun MainHome(
         fireVpnActive -> MainConnectionEngine.FIREVPN
         else -> null
     }
+    val orbState = mainConnectOrbState(
+        activeEngine = activeEngine,
+        xrayStartPending = isStartingConnection,
+        fireVpnStartPending = fireVpnState == FireVpnVpnService.STATE_STARTING ||
+            fireVpnState == FireVpnVpnService.STATE_CONNECTING,
+        fireVpnConnectRequested = fireVpnConnectRequested,
+        fireVpnStopPending = fireVpnState == FireVpnVpnService.STATE_STOPPING,
+        xrayPingReturned = hasXrayConnectionTest,
+        fireVpnPingReturned = fireVpnTestReturned,
+    )
     val displayEngine = activeEngine ?: selectedEngine
     val xrayActive = activeEngine == MainConnectionEngine.XRAY
     val speedRates = mainHomeSpeedRates(
@@ -152,9 +166,14 @@ internal fun MainHome(
     } else {
         "FireVPN"
     }
-    val homeStatusText = mainConnectionStatusText(isRunning, fireVpnState, selectedEngine, displayText)
+    val homeStatusText = when {
+        isStartingConnection -> "Xray is starting…"
+        fireVpnConnectRequested -> "FireVPN is starting…"
+        else -> mainConnectionStatusText(isRunning, fireVpnState, selectedEngine, displayText)
+    }
     val cardShape = RoundedCornerShape(24.dp)
     val actionLabel = when {
+        orbState == MainConnectOrbState.CONNECTING -> "Connecting…"
         activeEngine == null -> "Connect"
         activeEngine == selectedEngine -> "Disconnect"
         else -> "Switch to ${selectedEngine.label}"
@@ -187,7 +206,7 @@ internal fun MainHome(
         ) {
             val orbSize = minOf(maxWidth, maxHeight, 320.dp)
             MainConnectOrb(
-                isRunning = activeEngine != null,
+                state = orbState,
                 onToggle = onToggle,
                 actionLabel = actionLabel,
                 modifier = Modifier.size(orbSize)
@@ -306,7 +325,7 @@ internal fun MainHome(
                             },
                         )
                     }
-                    val connectionTest = fireVpnHomeStatus?.lastConnectionTest
+                    val connectionTest = fireVpnHomeStatus?.lastConnectionTest.takeIf { fireVpnTestReturned }
                     val latencyText = when {
                         fireVpnTestRunning -> "Testing…"
                         fireVpnTestFailed || connectionTest?.ok == false -> "Failed · tap to retry"

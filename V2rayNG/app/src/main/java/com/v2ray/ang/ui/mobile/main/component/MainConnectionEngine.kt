@@ -5,6 +5,41 @@ enum class MainConnectionEngine(val preferenceValue: String, val label: String) 
     FIREVPN("firevpn", "FireVPN"),
 }
 
+internal enum class MainConnectOrbState {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+}
+
+internal fun mainConnectOrbState(
+    activeEngine: MainConnectionEngine?,
+    xrayStartPending: Boolean,
+    fireVpnStartPending: Boolean,
+    fireVpnConnectRequested: Boolean,
+    fireVpnStopPending: Boolean,
+    xrayPingReturned: Boolean,
+    fireVpnPingReturned: Boolean,
+): MainConnectOrbState {
+    if (fireVpnConnectRequested || fireVpnStartPending ||
+        (xrayStartPending && activeEngine != MainConnectionEngine.XRAY)
+    ) {
+        return MainConnectOrbState.CONNECTING
+    }
+    return when (activeEngine) {
+        MainConnectionEngine.XRAY -> if (xrayStartPending || !xrayPingReturned) {
+            MainConnectOrbState.CONNECTING
+        } else {
+            MainConnectOrbState.CONNECTED
+        }
+        MainConnectionEngine.FIREVPN -> when {
+            fireVpnStopPending -> MainConnectOrbState.CONNECTED
+            !fireVpnPingReturned -> MainConnectOrbState.CONNECTING
+            else -> MainConnectOrbState.CONNECTED
+        }
+        null -> if (xrayStartPending) MainConnectOrbState.CONNECTING else MainConnectOrbState.DISCONNECTED
+    }
+}
+
 internal fun mainConnectionEngineFromPreference(value: String?): MainConnectionEngine =
     if (value.equals(MainConnectionEngine.FIREVPN.preferenceValue, ignoreCase = true)) {
         MainConnectionEngine.FIREVPN

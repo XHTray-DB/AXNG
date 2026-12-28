@@ -36,62 +36,99 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * Big connect button: a glowing, slowly rotating field of dots shaped like a star, with the round
- * power button in the middle. The field brightens and moves faster while connected.
- */
+/** Home connect control; its motion and color reflect the active engine's actual connection state. */
 @Composable
-fun MainConnectOrb(
-    isRunning: Boolean,
+internal fun MainConnectOrb(
+    state: MainConnectOrbState,
     onToggle: () -> Unit,
     actionLabel: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val accent = if (isRunning) colors.secondary else colors.primary
-    val buttonColor = colors.primary
-    val buttonContentColor = colors.onPrimary
     val twoPi = (2 * PI).toFloat()
-
+    val accent = when (state) {
+        MainConnectOrbState.DISCONNECTED -> colors.primary
+        MainConnectOrbState.CONNECTING -> Color(0xFFFFC857)
+        MainConnectOrbState.CONNECTED -> colors.primary
+    }
+    val buttonFill = when (state) {
+        MainConnectOrbState.DISCONNECTED -> Color.Transparent
+        MainConnectOrbState.CONNECTING -> accent
+        MainConnectOrbState.CONNECTED -> colors.primary
+    }
+    val buttonContent = if (state == MainConnectOrbState.DISCONNECTED) colors.primary else colors.onPrimary
+    val phaseDuration = when (state) {
+        MainConnectOrbState.DISCONNECTED -> 16_000
+        MainConnectOrbState.CONNECTING -> 1_250
+        MainConnectOrbState.CONNECTED -> 900
+    }
     val transition = rememberInfiniteTransition(label = "orb")
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = twoPi,
-        animationSpec = infiniteRepeatable(tween(if (isRunning) 6000 else 16000, easing = LinearEasing), RepeatMode.Restart),
-        label = "orbPhase"
+        animationSpec = infiniteRepeatable(
+            tween(phaseDuration, easing = LinearEasing),
+            RepeatMode.Restart,
+        ),
+        label = "orbPhase",
     )
-    val description = actionLabel?.takeIf(String::isNotBlank)
-        ?: if (isRunning) "Disconnect" else "Tap to connect"
+    val description = actionLabel?.takeIf(String::isNotBlank) ?: when (state) {
+        MainConnectOrbState.DISCONNECTED -> "Tap to connect"
+        MainConnectOrbState.CONNECTING -> "Connecting"
+        MainConnectOrbState.CONNECTED -> "Disconnect"
+    }
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val c = Offset(size.width / 2f, size.height / 2f)
+            val center = Offset(size.width / 2f, size.height / 2f)
             val base = size.minDimension / 2f
+            val glowAlpha = when (state) {
+                MainConnectOrbState.DISCONNECTED -> 0.12f
+                MainConnectOrbState.CONNECTING -> 0.30f
+                MainConnectOrbState.CONNECTED -> 0.24f
+            }
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = if (isRunning) 0.35f else 0.18f), Color.Transparent),
-                    center = c,
-                    radius = base
+                    colors = listOf(accent.copy(alpha = glowAlpha), Color.Transparent),
+                    center = center,
+                    radius = base,
                 ),
                 radius = base,
-                center = c
+                center = center,
             )
-            val strength = if (isRunning) 1f else 0.6f
+            val strength = when (state) {
+                MainConnectOrbState.DISCONNECTED -> 0.58f
+                MainConnectOrbState.CONNECTING -> 1f
+                MainConnectOrbState.CONNECTED -> 0.86f
+            }
             for (layer in 0 until 5) {
-                val r0 = base * (0.50f + layer * 0.085f)
-                val amp = base * 0.045f * (1f + layer * 0.35f)
-                val n = 140 + layer * 32
-                val speed = 1f + layer * 0.3f
-                for (i in 0 until n) {
-                    val a = i.toFloat() / n * twoPi
-                    val wave = sin(a * 6f + phase * speed + layer) * amp + sin(a * 11f - phase) * amp * 0.4f
-                    val r = r0 + wave
-                    val p = Offset(c.x + r * cos(a), c.y + r * sin(a))
-                    val shade = (sin(a * 3f + layer) + 1f) / 2f
+                val radiusBase = base * (0.50f + layer * 0.085f)
+                val amplitude = base * 0.045f * (1f + layer * 0.35f)
+                val count = 140 + layer * 32
+                val direction = if (layer % 2 == 0) 1f else -0.72f
+                for (index in 0 until count) {
+                    val baseAngle = index.toFloat() / count * twoPi
+                    val irregularMotion = when (state) {
+                        MainConnectOrbState.DISCONNECTED -> 0f
+                        MainConnectOrbState.CONNECTING ->
+                            sin(phase * 2.7f + index * 1.73f + layer * 2.1f) * 0.075f +
+                                sin(phase * 4.1f + index * 0.61f) * 0.028f
+                        MainConnectOrbState.CONNECTED ->
+                            sin(phase * 1.5f + index * 1.31f + layer) * 0.022f
+                    }
+                    val angle = baseAngle + phase * direction + irregularMotion
+                    val wave = sin(angle * 6f + phase * (1f + layer * 0.3f)) * amplitude +
+                        sin(angle * 11f - phase) * amplitude * 0.4f
+                    val radius = radiusBase + wave
+                    val point = Offset(
+                        center.x + radius * cos(angle),
+                        center.y + radius * sin(angle),
+                    )
+                    val shade = (sin(angle * 3f + layer) + 1f) / 2f
                     drawCircle(
                         color = accent.copy(alpha = (0.22f + 0.55f * shade) * strength),
                         radius = 1.1f + layer * 0.35f,
-                        center = p
+                        center = point,
                     )
                 }
             }
@@ -100,22 +137,26 @@ fun MainConnectOrb(
             modifier = Modifier
                 .size(132.dp)
                 .clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(buttonColor.copy(alpha = 0.95f), buttonColor.copy(alpha = 0.5f))))
-                .border(2.dp, accent.copy(alpha = 0.7f), CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(buttonFill.copy(alpha = if (state == MainConnectOrbState.DISCONNECTED) 0f else 0.96f), buttonFill.copy(alpha = if (state == MainConnectOrbState.DISCONNECTED) 0f else 0.72f)),
+                    ),
+                )
+                .border(2.dp, accent.copy(alpha = if (state == MainConnectOrbState.DISCONNECTED) 0.95f else 0.82f), CircleShape)
                 .clickable(onClick = onToggle)
                 .semantics { contentDescription = description },
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
                     painter = painterResource(R.drawable.ic_power_24dp),
                     contentDescription = null,
-                    tint = buttonContentColor,
-                    modifier = Modifier.size(44.dp)
+                    tint = buttonContent,
+                    modifier = Modifier.size(44.dp),
                 )
                 Text(
                     text = description,
-                    color = buttonContentColor.copy(alpha = 0.9f),
+                    color = buttonContent.copy(alpha = 0.94f),
                     fontSize = if (description.length > 13) 9.sp else 11.sp,
                     maxLines = 1,
                 )

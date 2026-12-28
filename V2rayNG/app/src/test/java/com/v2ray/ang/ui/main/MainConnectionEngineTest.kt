@@ -1,10 +1,12 @@
 package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.ui.mobile.main.component.MainConnectionEngine
+import com.v2ray.ang.ui.mobile.main.component.MainConnectOrbState
 import com.v2ray.ang.ui.mobile.main.component.MainHomeSpeedRates
 import com.v2ray.ang.ui.mobile.main.component.fireVpnConnectionLabel
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineFromPreference
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineIsActive
+import com.v2ray.ang.ui.mobile.main.component.mainConnectOrbState
 import com.v2ray.ang.ui.mobile.main.component.mainHomeSpeedRates
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionStatusText
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -72,5 +74,65 @@ class MainConnectionEngineTest {
         assertEquals("Ready", fireVpnConnectionLabel("ready"))
         assertEquals("Needs attention", fireVpnConnectionLabel("error"))
         assertEquals("Not connected", fireVpnConnectionLabel("stopped"))
+    }
+
+    @Test
+    fun xrayOrbStaysYellowUntilTheCurrentTunnelPingReturns() {
+        assertEquals(
+            MainConnectOrbState.CONNECTING,
+            mainConnectOrbState(null, xrayStartPending = true, fireVpnStartPending = false,
+                fireVpnConnectRequested = false, fireVpnStopPending = false,
+                xrayPingReturned = false, fireVpnPingReturned = false),
+        )
+        assertEquals(
+            MainConnectOrbState.CONNECTING,
+            mainConnectOrbState(MainConnectionEngine.XRAY, xrayStartPending = false,
+                fireVpnStartPending = false, fireVpnConnectRequested = false,
+                fireVpnStopPending = false, xrayPingReturned = false, fireVpnPingReturned = false),
+        )
+        assertEquals(
+            MainConnectOrbState.CONNECTED,
+            mainConnectOrbState(MainConnectionEngine.XRAY, xrayStartPending = false,
+                fireVpnStartPending = false, fireVpnConnectRequested = false,
+                fireVpnStopPending = false, xrayPingReturned = true, fireVpnPingReturned = false),
+        )
+    }
+
+    @Test
+    fun fireVpnOrbStaysYellowUntilItsConnectionTestReturns() {
+        assertEquals(
+            MainConnectOrbState.CONNECTING,
+            mainConnectOrbState(null, xrayStartPending = false, fireVpnStartPending = false,
+                fireVpnConnectRequested = true, fireVpnStopPending = false,
+                xrayPingReturned = false, fireVpnPingReturned = false),
+        )
+        assertEquals(
+            MainConnectOrbState.CONNECTING,
+            mainConnectOrbState(MainConnectionEngine.FIREVPN, xrayStartPending = false,
+                fireVpnStartPending = true, fireVpnConnectRequested = false,
+                fireVpnStopPending = false, xrayPingReturned = false, fireVpnPingReturned = false),
+        )
+        assertEquals(
+            MainConnectOrbState.CONNECTING,
+            mainConnectOrbState(MainConnectionEngine.FIREVPN, xrayStartPending = false,
+                fireVpnStartPending = false, fireVpnConnectRequested = false,
+                fireVpnStopPending = false, xrayPingReturned = false, fireVpnPingReturned = false),
+        )
+        assertEquals(
+            MainConnectOrbState.CONNECTED,
+            mainConnectOrbState(MainConnectionEngine.FIREVPN, xrayStartPending = false,
+                fireVpnStartPending = false, fireVpnConnectRequested = false,
+                fireVpnStopPending = false, xrayPingReturned = false, fireVpnPingReturned = true),
+        )
+    }
+
+    @Test
+    fun disconnectedOrbDoesNotReuseEitherEnginesPreviousPing() {
+        assertEquals(
+            MainConnectOrbState.DISCONNECTED,
+            mainConnectOrbState(null, xrayStartPending = false, fireVpnStartPending = false,
+                fireVpnConnectRequested = false, fireVpnStopPending = false,
+                xrayPingReturned = true, fireVpnPingReturned = true),
+        )
     }
 }

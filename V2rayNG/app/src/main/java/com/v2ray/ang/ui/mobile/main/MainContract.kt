@@ -25,6 +25,8 @@ data class MainUiState(
     val selectedGroupId: String = "",
     val selectedGuid: String? = null,
     val isRunning: Boolean = false,
+    val isStartingConnection: Boolean = false,
+    val hasConnectionTest: Boolean = false,
     val isTesting: Boolean = false,
     val status: MainStatus = MainStatus.Disconnected,
     val searchQuery: String = "",
@@ -103,6 +105,8 @@ internal class MainTestRequests {
     val isTesting: Boolean get() = current != null || bulk != null
 
     fun beginCurrent(): String = UUID.randomUUID().toString().also { current = it }
+
+    fun isCurrent(id: String): Boolean = id == current
 
     fun completeCurrent(id: String): Boolean {
         if (id != current) return false

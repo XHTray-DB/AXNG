@@ -36,6 +36,19 @@ class MainTestRequestsTest {
     }
 
     @Test
+    fun onePingRequestCanPublishLatencyThenEnrichedEndpointData() {
+        val requests = MainTestRequests()
+        val current = requests.beginCurrent()
+        assertTrue(requests.isCurrent(current))
+        assertTrue(requests.isCurrent(current))
+        val replacement = requests.beginCurrent()
+        assertFalse(requests.isCurrent(current))
+        assertTrue(requests.isCurrent(replacement))
+        requests.invalidateCurrent()
+        assertFalse(requests.isCurrent(replacement))
+    }
+
+    @Test
     fun bulkCancellationAndReplacementRejectLateCompletionEvenInTheSameGroup() {
         val requests = MainTestRequests()
         val cancelled = requests.beginBulk("group")

@@ -486,12 +486,15 @@ class FireVpnVpnService : VpnService() {
                 Log.e(TAG, "FireVPN core shutdown could not be verified", it)
             }
             .getOrDefault(false)
-        if (fireVpnShutdownCanReleaseEngineLock(engineStopped, shutdownComplete)) {
+        if (fireVpnShouldClearNotificationAfterDestroy(engineStopped, shutdownComplete)) {
             VpnEngineLock.release(VpnEngineLock.OWNER_FIREVPN)
-            persistState(STATE_STOPPED)
+            sendState(STATE_STOPPED)
+            sendBroadcast(Intent(ACTION_STOPPED).setPackage(packageName))
+            stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
             Log.e(TAG, "Keeping the FireVPN engine lock because shutdown was not confirmed")
-            persistState(STATE_ERROR, dashboardAddress())
+            sendState(STATE_ERROR, dashboardAddress(), "FireVPN shutdown could not be confirmed")
+            stopForeground(STOP_FOREGROUND_DETACH)
         }
         serviceScope.cancel()
         super.onDestroy()

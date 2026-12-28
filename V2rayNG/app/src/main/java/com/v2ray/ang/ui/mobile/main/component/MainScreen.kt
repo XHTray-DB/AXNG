@@ -85,6 +85,7 @@ fun MainScreen(
     var fireVpnHomeStatus by remember(context) { mutableStateOf<FireVpnHomeStatus?>(null) }
     var fireVpnTestRunning by remember(context) { mutableStateOf(false) }
     var fireVpnTestFailed by remember(context) { mutableStateOf(false) }
+    var fireVpnTestReturned by remember(context) { mutableStateOf(false) }
     var selectedEngine by rememberSaveable {
         mutableStateOf(mainConnectionEngineFromPreference(MmkvManager.decodeSettingsString(AppConfig.PREF_CONNECTION_ENGINE)))
     }
@@ -104,7 +105,22 @@ fun MainScreen(
                 if (intent.action == FireVpnVpnService.ACTION_STATE) {
                     val nextState = intent.getStringExtra(FireVpnVpnService.EXTRA_STATE)
                         ?: FireVpnVpnService.readPersistedState(context)
+                    val previousState = fireVpnState
                     fireVpnState = nextState
+                    if (nextState == FireVpnVpnService.STATE_CONNECTED && previousState != nextState) {
+                        fireVpnTestReturned = false
+                        fireVpnTestFailed = false
+                    } else if (nextState != FireVpnVpnService.STATE_CONNECTED &&
+                        (previousState == FireVpnVpnService.STATE_CONNECTED ||
+                            nextState == FireVpnVpnService.STATE_STOPPED ||
+                            nextState == FireVpnVpnService.STATE_ERROR ||
+                            nextState == FireVpnVpnService.STATE_STARTING)
+                    ) {
+                        fireVpnTestReturned = false
+                        fireVpnTestFailed = false
+                        fireVpnTestRunning = false
+                    }
+                    if (nextState != FireVpnVpnService.STATE_CONNECTED) fireVpnHomeStatus = null
                     fireVpnAddress = if (nextState == FireVpnVpnService.STATE_STOPPED ||
                         nextState == FireVpnVpnService.STATE_STARTING
                     ) {
@@ -125,12 +141,13 @@ fun MainScreen(
     }
 
     LaunchedEffect(fireVpnState, fireVpnAddress, tab) {
-        fireVpnHomeStatus = null
-        fireVpnTestRunning = false
-        fireVpnTestFailed = false
-        if (tab != MAIN_TAB_HOME || fireVpnState != FireVpnVpnService.STATE_CONNECTED ||
+        if (fireVpnState != FireVpnVpnService.STATE_CONNECTED ||
             !isValidFireVpnDashboardAddress(fireVpnAddress)
-        ) return@LaunchedEffect
+        ) {
+            fireVpnHomeStatus = null
+            return@LaunchedEffect
+        }
+        if (tab != MAIN_TAB_HOME) return@LaunchedEffect
         val requestedAddress = fireVpnAddress
         while (isActive) {
             val currentStatus = withContext(Dispatchers.IO) {
@@ -159,6 +176,41 @@ fun MainScreen(
     val isDarkTheme = LocalDarkTheme.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    fun requestFireVpnConnectionTest(force: Boolean = false) {
+        if (fireVpnState != FireVpnVpnService.STATE_CONNECTED || fireVpnTestRunning ||
+            (!force && fireVpnTestReturned)
+        ) return
+        val requestedAddress = fireVpnAddress
+        if (!isValidFireVpnDashboardAddress(requestedAddress)) {
+            fireVpnTestFailed = true
+            return
+        }
+        fireVpnTestRunning = true
+        fireVpnTestFailed = false
+        scope.launch {
+            val testResult = runCatching {
+                withContext(Dispatchers.IO) {
+                    FireVpnDashboardApi(context, requestedAddress).testConnection()
+                }
+            }
+            if (fireVpnState == FireVpnVpnService.STATE_CONNECTED && fireVpnAddress == requestedAddress) {
+                testResult.onSuccess { result ->
+                    fireVpnTestReturned = true
+                    fireVpnHomeStatus = (fireVpnHomeStatus ?: FireVpnHomeStatus())
+                        .copy(lastConnectionTest = result)
+                    fireVpnTestFailed = !result.ok
+                }.onFailure {
+                    fireVpnTestFailed = true
+                }
+            }
+            fireVpnTestRunning = false
+        }
+    }
+    LaunchedEffect(fireVpnState, fireVpnAddress, fireVpnTestReturned) {
+        if (fireVpnState == FireVpnVpnService.STATE_CONNECTED && !fireVpnTestReturned) {
+            requestFireVpnConnectionTest()
+        }
+    }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     val searchQuery = uiState.searchQuery
     var showDelAllConfirm by remember { mutableStateOf(false) }
@@ -363,6 +415,8 @@ fun MainScreen(
                 if (tab == MAIN_TAB_HOME) {
                     MainHome(
                         isRunning = isRunning,
+                        isStartingConnection = uiState.isStartingConnection,
+                        hasXrayConnectionTest = uiState.hasConnectionTest,
                         selectedGuid = selectedGuid,
                         displayText = displayText,
                         upBytesPerSec = speed.up,
@@ -372,12 +426,15 @@ fun MainScreen(
                         fireVpnHomeStatus = fireVpnHomeStatus,
                         fireVpnTestRunning = fireVpnTestRunning,
                         fireVpnTestFailed = fireVpnTestFailed,
+                        fireVpnTestReturned = fireVpnTestReturned,
+                        fireVpnConnectRequested = fireVpnConnectRequested,
                         selectedEngine = selectedEngine,
                         onSelectEngine = { engine ->
                             selectedEngine = engine
                             MmkvManager.encodeSettings(AppConfig.PREF_CONNECTION_ENGINE, engine.preferenceValue)
                         },
-                        onToggle = {
+                        onToggle = onToggle@{
+                            if (uiState.isStartingConnection) return@onToggle
                             if (selectedEngine == MainConnectionEngine.FIREVPN &&
                                 !mainConnectionEngineIsActive(selectedEngine, isRunning, fireVpnState)
                             ) {
@@ -389,34 +446,7 @@ fun MainScreen(
                         onTest = {
                             when {
                                 fireVpnState == FireVpnVpnService.STATE_CONNECTED -> {
-                                    if (!fireVpnTestRunning) {
-                                        val requestedAddress = fireVpnAddress
-                                        if (!isValidFireVpnDashboardAddress(requestedAddress)) {
-                                            fireVpnTestFailed = true
-                                        } else {
-                                            fireVpnTestRunning = true
-                                            fireVpnTestFailed = false
-                                            scope.launch {
-                                                val testResult = runCatching {
-                                                    withContext(Dispatchers.IO) {
-                                                        FireVpnDashboardApi(context, requestedAddress).testConnection()
-                                                    }
-                                                }
-                                                if (fireVpnState == FireVpnVpnService.STATE_CONNECTED &&
-                                                    fireVpnAddress == requestedAddress
-                                                ) {
-                                                    testResult.onSuccess { result ->
-                                                        fireVpnHomeStatus = (fireVpnHomeStatus ?: FireVpnHomeStatus())
-                                                            .copy(lastConnectionTest = result)
-                                                        fireVpnTestFailed = !result.ok
-                                                    }.onFailure {
-                                                        fireVpnTestFailed = true
-                                                    }
-                                                }
-                                                fireVpnTestRunning = false
-                                            }
-                                        }
-                                    }
+                                    requestFireVpnConnectionTest(force = true)
                                 }
                                 isRunning -> onAction(MainAction.TestCurrentServer)
                             }

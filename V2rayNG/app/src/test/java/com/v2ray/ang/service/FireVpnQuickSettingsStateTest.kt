@@ -3,6 +3,7 @@ package com.v2ray.ang.service
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.firevpn.fireVpnActionStopsService
 import com.v2ray.ang.firevpn.fireVpnNotificationShouldBeVisible
+import com.v2ray.ang.firevpn.fireVpnShouldClearNotificationAfterDestroy
 import com.v2ray.ang.firevpn.fireVpnShutdownCanReleaseEngineLock
 import com.v2ray.ang.firevpn.fireVpnStopCanFinalize
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -43,6 +44,13 @@ class FireVpnQuickSettingsStateTest {
         assertFalse(fireVpnShutdownCanReleaseEngineLock(engineStopped = false, cleanupComplete = true))
         assertFalse(fireVpnShutdownCanReleaseEngineLock(engineStopped = true, cleanupComplete = false))
         assertTrue(fireVpnShutdownCanReleaseEngineLock(engineStopped = true, cleanupComplete = true))
+    }
+
+    @Test
+    fun serviceDestroyOnlyClearsNotificationAfterConfirmedShutdown() {
+        assertFalse(fireVpnShouldClearNotificationAfterDestroy(engineStopped = false, cleanupComplete = true))
+        assertFalse(fireVpnShouldClearNotificationAfterDestroy(engineStopped = true, cleanupComplete = false))
+        assertTrue(fireVpnShouldClearNotificationAfterDestroy(engineStopped = true, cleanupComplete = true))
     }
 
     @Test

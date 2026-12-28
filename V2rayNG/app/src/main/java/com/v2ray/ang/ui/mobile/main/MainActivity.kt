@@ -64,6 +64,7 @@ open class MainActivity : HelperBaseComponentActivity() {
     private val requestVpnPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (it.resultCode == RESULT_OK) startV2Ray()
+            else mainViewModel.setConnectionStartPending(false)
         }
 
     private val requestFireVpnPermission =
@@ -188,6 +189,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         if (mainViewModel.uiState.value.isRunning) {
             LauncherManager.stopService(this)
         } else {
+            mainViewModel.setConnectionStartPending(true)
             requestServiceStart()
         }
     }
@@ -207,10 +209,13 @@ open class MainActivity : HelperBaseComponentActivity() {
             }
 
             MainConnectionEngine.XRAY -> lifecycleScope.launch {
-                if (mainViewModel.uiState.value.isRunning) {
+                val currentState = mainViewModel.uiState.value
+                if (currentState.isStartingConnection) return@launch
+                if (currentState.isRunning) {
                     LauncherManager.stopService(this@MainActivity)
                     return@launch
                 }
+                mainViewModel.setConnectionStartPending(true)
                 if (FireVpnVpnService.readPersistedState(this@MainActivity) != FireVpnVpnService.STATE_STOPPED) {
                     runCatching {
                         ContextCompat.startForegroundService(
@@ -219,6 +224,7 @@ open class MainActivity : HelperBaseComponentActivity() {
                                 .setAction(FireVpnVpnService.ACTION_STOP),
                         )
                     }.onFailure {
+                        mainViewModel.setConnectionStartPending(false)
                         toast(it.message ?: "FireVPN could not be stopped")
                         return@launch
                     }
@@ -229,6 +235,7 @@ open class MainActivity : HelperBaseComponentActivity() {
                         true
                     }
                     if (stopped != true) {
+                        mainViewModel.setConnectionStartPending(false)
                         toast("FireVPN did not stop; Xray was not started")
                         return@launch
                     }
@@ -287,6 +294,7 @@ open class MainActivity : HelperBaseComponentActivity() {
 
     private fun startV2Ray() {
         if (mainViewModel.uiState.value.selectedGuid.isNullOrEmpty()) {
+            mainViewModel.setConnectionStartPending(false)
             toast(R.string.title_file_chooser)
             return
         }
@@ -294,7 +302,11 @@ open class MainActivity : HelperBaseComponentActivity() {
         ) {
             checkAndRequestPermission(PermissionType.ACCESS_LOCAL_NETWORK) {}
         }
-        LauncherManager.startService(this)
+        runCatching { LauncherManager.startService(this) }
+            .onFailure {
+                mainViewModel.setConnectionStartPending(false)
+                toast(it.message ?: "Xray could not be started")
+            }
     }
 
     private fun importManually(createConfigType: Int) {
