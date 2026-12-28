@@ -136,20 +136,14 @@ class RealPingWorkerService(
         val retFailure = -1L
 
         val config = MmkvManager.decodeServerConfig(guid) ?: return retFailure
-        if (!config.configType.isComplexType()
-            && config.configType != EConfigType.HYSTERIA2
-            && config.configType != EConfigType.WIREGUARD
-            && config.alpn?.split(',')?.all { it.trim().startsWith("h3") } != true
-            && config.server.isNotNullEmpty()
-            && config.serverPort?.toIntOrNull() != null
-        ) {
-            val url = config.server.orEmpty()
-            val port = config.serverPort.orEmpty().toInt()
-            val tcpTime = SpeedtestManager.socketConnectTime(url, port, 1000)
-
-            return tcpTime
+        val rawCustomConfig = if (config.configType == EConfigType.CUSTOM) {
+            MmkvManager.decodeServerRaw(guid)
+        } else {
+            null
         }
-
-        return retFailure
+        if (!isTcpProbeTargetSupported(config, rawCustomConfig)) return retFailure
+        val url = config.server.orEmpty()
+        val port = config.serverPort.orEmpty().toInt()
+        return SpeedtestManager.socketConnectTime(url, port, 1000)
     }
 }

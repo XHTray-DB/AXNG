@@ -9,7 +9,7 @@ import com.v2ray.ang.dto.V2rayConfig
 /** Installs Iran/LAN bypass rules without replacing user routing or DNS rules. */
 internal object IranDirectRouting {
     internal val iranDomains = listOf("geosite:ir", "ext:iran.dat:ir")
-    internal val iranIps = listOf("geoip:ir", "ext:${AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT}:private")
+    internal val iranIps = listOf("geoip:ir", "geoip:private")
 
     fun apply(config: V2rayConfig) {
         val directTag = ensureDirectOutbound(config)

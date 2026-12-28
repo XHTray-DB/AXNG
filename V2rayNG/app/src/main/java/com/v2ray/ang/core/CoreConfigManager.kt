@@ -69,7 +69,7 @@ object CoreConfigManager {
                     errorMessage = "Failed to build config context"
                 )
             if (configContext.isCustom) {
-                return buildV2rayCustomConfig(configContext)
+                return buildV2rayCustomConfig(configContext, forSpeedtest = true)
             }
             val v2rayConfig = buildUnifiedConfig(configContext)
             postProcessForSpeedtest(v2rayConfig)
@@ -88,7 +88,10 @@ object CoreConfigManager {
     /**
      * Build configuration for custom profiles.
      */
-    private fun buildV2rayCustomConfig(configContext: CoreConfigContext): ConfigResult {
+    private fun buildV2rayCustomConfig(
+        configContext: CoreConfigContext,
+        forSpeedtest: Boolean = false,
+    ): ConfigResult {
         val context = configContext.context
         val raw = MmkvManager.decodeServerRaw(configContext.guid)
             ?: return ConfigResult(
@@ -104,6 +107,9 @@ object CoreConfigManager {
         )
         if (legacySchemaError != null) {
             return ConfigResult(false, configContext.guid, errorMessage = legacySchemaError)
+        }
+        MmkvManager.decodeServerConfig(configContext.guid)?.let { profile ->
+            CustomProfileConfigOverlay.applyProfileOptions(json, profile)
         }
         IranDirectRouting.applyCustomConfig(json)
 
@@ -129,6 +135,11 @@ object CoreConfigManager {
                     json.remove("policy")
                 }
             }
+        }
+
+        if (forSpeedtest) {
+            CustomProfileConfigOverlay.prepareForSpeedtest(json)
+            return JsonUtil.toJsonPretty(json)?.let { ConfigResult(true, configContext.guid, it) } ?: result
         }
 
         if (!needTun()) {
@@ -1317,7 +1328,8 @@ object CoreConfigManager {
             ipList.forEach { ip ->
                 when (ip) {
                     AppConfig.GEOIP_CN -> updatedIpList.add("ext:${AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT}:cn")
-                    AppConfig.GEOIP_PRIVATE -> updatedIpList.add("ext:${AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT}:private")
+                    // Preserve Xray's built-in private matcher; Iran/LAN direct rules depend on it.
+                    AppConfig.GEOIP_PRIVATE -> updatedIpList.add(AppConfig.GEOIP_PRIVATE)
                     else -> updatedIpList.add(ip)
                 }
             }

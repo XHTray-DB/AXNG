@@ -35,9 +35,11 @@ class IranDirectRoutingTest {
         val ipRule = config.routing.rules[2]
         assertEquals(listOf(dnsRule, domainRule, ipRule, userRule), config.routing.rules)
         assertEquals(AppConfig.TAG_DIRECT, domainRule.outboundTag)
+        assertEquals(listOf("geosite:ir", "ext:iran.dat:ir"), IranDirectRouting.iranDomains)
         assertEquals(IranDirectRouting.iranDomains, domainRule.domain)
         assertTrue(domainRule.ip.isNullOrEmpty())
         assertEquals(AppConfig.TAG_DIRECT, ipRule.outboundTag)
+        assertEquals(listOf("geoip:ir", "geoip:private"), IranDirectRouting.iranIps)
         assertEquals(IranDirectRouting.iranIps, ipRule.ip)
         assertTrue(ipRule.domain.isNullOrEmpty())
         assertEquals(1, config.outbounds.count { it.tag == AppConfig.TAG_DIRECT && it.protocol == "freedom" })

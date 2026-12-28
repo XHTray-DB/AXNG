@@ -23,8 +23,8 @@ android {
         applicationId = "com.axng.app"
         minSdk = 24
         targetSdk = 37
-        versionCode = 843
-        versionName = "2.5.0"
+        versionCode = 844
+        versionName = "2.5.1"
 
         val abiFilterList = providers.gradleProperty("ABI_FILTERS").orNull?.split(';')
         splits {

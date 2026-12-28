@@ -237,6 +237,8 @@ class MainViewModel(
     // ---------- Groups & cache ----------
     private val cacheMutex = Mutex()
     private val groupDataCache = mutableMapOf<String, List<ServersCache>>()
+    private val _homeServers = MutableStateFlow<List<ServersCache>>(emptyList())
+    val homeServers: StateFlow<List<ServersCache>> = _homeServers.asStateFlow()
     private val groupUiFlows = ConcurrentHashMap<String, MutableStateFlow<ServerGroupUiState>>()
     private val groupServerFlows = ConcurrentHashMap<String, StateFlow<List<ServersCache>>>()
     private val groupLoadMutexes = ConcurrentHashMap<String, Mutex>()
@@ -637,6 +639,8 @@ class MainViewModel(
                         remarks = it.subscription.remarks,
                     )
                 }
+                // Home's quick selector always uses the complete profile set, even when the All tab is hidden.
+                _homeServers.value = loadGroup("", forceRefresh)
                 val selectedGroup = resolveSelectedGroup(groups)
                 val validIds = groups.mapTo(HashSet()) { it.id }
                 groupUiFlows.keys.removeAll { it !in validIds }

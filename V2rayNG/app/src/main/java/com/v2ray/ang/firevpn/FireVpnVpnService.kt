@@ -19,6 +19,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.core.VpnEngineLock
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.mobile.main.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -188,10 +189,21 @@ class FireVpnVpnService : VpnService() {
             Libv2ray.connectFirevpn()
             val mtu = Libv2ray.firevpnTunMtu().takeIf { it > 0 } ?: 1500
             val config = Libv2ray.firevpnTunConfig(mtu)
+            val routePolicy = fireVpnTunnelRoutePolicy(
+                ipv6Enabled = MmkvManager.decodeSettingsBool(AppConfig.PREF_IPV6_ENABLED) == true,
+                bypassLan = SettingsManager.routingRulesetsBypassLan(),
+            )
             val directApps = fireVpnBypassPackageNames(
                 Libv2ray.firevpnDirectApps().lineSequence().toList() +
                     MmkvManager.decodeSettingsStringSet(AppConfig.PREF_FIREVPN_BYPASS_APPS).orEmpty(),
                 packageName,
+            )
+            val appPolicy = fireVpnAppSelectionPolicy(
+                perAppProxyEnabled = MmkvManager.decodeSettingsBool(AppConfig.PREF_PER_APP_PROXY) != false,
+                bypassMode = MmkvManager.decodeSettingsBool(AppConfig.PREF_BYPASS_APPS),
+                selectedPackages = MmkvManager.decodeSettingsStringSet(AppConfig.PREF_PER_APP_PROXY_SET),
+                ownPackageName = packageName,
+                fireVpnDirectPackages = directApps,
             )
             var tun: ParcelFileDescriptor? = null
             try {
@@ -199,12 +211,24 @@ class FireVpnVpnService : VpnService() {
                     .setSession("FireVPN")
                     .setMtu(mtu)
                     .addAddress("172.19.0.1", 30)
-                    .addRoute("0.0.0.0", 0)
                     .addDnsServer("172.19.0.2")
-                    .addAddress("fdfe:dcba:9876::1", 126)
-                    .addRoute("::", 0)
-                    .addDisallowedApplication(packageName)
-                directApps.forEach { app ->
+                routePolicy.ipv4Routes.forEach { route ->
+                    val parts = route.split('/', limit = 2)
+                    builder.addRoute(parts[0], parts[1].toInt())
+                }
+                if (routePolicy.ipv6Enabled) {
+                    builder.addAddress("fdfe:dcba:9876::1", 126)
+                    routePolicy.ipv6Routes.forEach { route ->
+                        val parts = route.split('/', limit = 2)
+                        builder.addRoute(parts[0], parts[1].toInt())
+                    }
+                }
+                fireVpnApplyAllowedApplications(
+                    appPolicy.allowedPackages,
+                    addAllowedApplication = { app -> builder.addAllowedApplication(app) },
+                    onFailure = { _, error -> Log.w(TAG, "Ignoring unavailable FireVPN proxy-allowlist app", error) },
+                )
+                appPolicy.disallowedPackages.forEach { app ->
                     runCatching { builder.addDisallowedApplication(app) }
                         .onFailure { Log.w(TAG, "Ignoring unavailable FireVPN direct-route app", it) }
                 }

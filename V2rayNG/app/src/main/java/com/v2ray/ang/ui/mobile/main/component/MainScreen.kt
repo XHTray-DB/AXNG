@@ -112,6 +112,7 @@ fun MainScreen(
         mainViewModel.serversForGroup(uiState.selectedGroupId)
     }
     val selectedGroupServers by selectedGroupServersFlow.collectAsStateWithLifecycle()
+    val homeServers by mainViewModel.homeServers.collectAsStateWithLifecycle()
     val deletableSelectedCount = selectedServerGuids.count { guid ->
         guid != selectedGuid && selectedGroupServers.any { it.guid == guid }
     }
@@ -495,7 +496,7 @@ fun MainScreen(
                         isStartingConnection = uiState.isStartingConnection,
                         activeXrayGuid = uiState.connectionTestServerGuid,
                         selectedGuid = selectedGuid,
-                        serverList = selectedGroupServers,
+                        serverList = homeServers,
                         displayText = displayText,
                         upBytesPerSec = speed.up,
                         downBytesPerSec = speed.down,

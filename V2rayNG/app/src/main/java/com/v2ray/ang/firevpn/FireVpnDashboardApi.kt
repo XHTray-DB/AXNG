@@ -519,9 +519,7 @@ internal fun parseFireVpnHomeStatus(status: JSONObject): FireVpnHomeStatus {
     )
 }
 
-private val FIREVPN_IRAN_DIRECT_RULES = listOf("geosite:ir", "ext:iran.dat:ir", "geoip:ir")
-private val FIREVPN_REQUIRED_DIRECT_RULES = FIREVPN_IRAN_DIRECT_RULES + "geoip:private"
-private val FIREVPN_IRAN_DIRECT_RULE_SET = FIREVPN_IRAN_DIRECT_RULES.mapTo(mutableSetOf()) { it.lowercase(Locale.ROOT) }
+private val FIREVPN_REQUIRED_DIRECT_RULES = listOf("geosite:ir", "ext:iran.dat:ir", "geoip:ir", "geoip:private")
 private val FIREVPN_REQUIRED_DIRECT_RULE_SET = FIREVPN_REQUIRED_DIRECT_RULES.mapTo(mutableSetOf()) { it.lowercase(Locale.ROOT) }
 
 internal fun mergeFireVpnIranDirectRules(existing: List<String>): List<String> =
@@ -554,7 +552,7 @@ internal fun normalizeFireVpnIranDirectRouting(config: JSONObject): Boolean {
         val filtered = JSONArray()
         for (index in 0 until previous.length()) {
             val value = previous.opt(index)
-            if (value is String && value.trim().lowercase(Locale.ROOT) in FIREVPN_IRAN_DIRECT_RULE_SET) continue
+            if (value is String && value.trim().lowercase(Locale.ROOT) in FIREVPN_REQUIRED_DIRECT_RULE_SET) continue
             filtered.put(value)
         }
         routing.put(listName, filtered)

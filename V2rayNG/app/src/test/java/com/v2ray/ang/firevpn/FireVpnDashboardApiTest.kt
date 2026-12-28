@@ -42,7 +42,7 @@ class FireVpnDashboardApiTest {
         assertTrue(routing.getBoolean("enabled"))
         assertEquals(listOf("geosite:ir", "ext:iran.dat:ir", "geoip:ir", "geoip:private", "example.org"), rules("direct"))
         assertEquals(listOf("geosite:de"), rules("proxy"))
-        assertEquals(listOf("geoip:private", "192.168.0.0/16"), rules("block"))
+        assertEquals(listOf("192.168.0.0/16"), rules("block"))
         assertEquals("custom", routing.getString("region"))
         assertEquals("keep", routing.getString("note"))
         assertEquals("socks5://local", config.getJSONObject("network").getString("upstream_proxy"))
@@ -59,7 +59,7 @@ class FireVpnDashboardApiTest {
 
         val routing = config.getJSONObject("routing")
         assertEquals(listOf("0.0.0.0/0"), (0 until routing.getJSONArray("proxy").length()).map { routing.getJSONArray("proxy").getString(it) })
-        assertEquals(listOf("geoip:private"), (0 until routing.getJSONArray("block").length()).map { routing.getJSONArray("block").getString(it) })
+        assertEquals(emptyList<String>(), (0 until routing.getJSONArray("block").length()).map { routing.getJSONArray("block").getString(it) })
     }
 
     @Test
