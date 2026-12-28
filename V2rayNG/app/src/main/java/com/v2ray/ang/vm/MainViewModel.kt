@@ -978,22 +978,26 @@ class MainViewModel(
         }
     }
 
-    fun saveQuickServerSettings(guid: String, profile: ProfileItem) {
+    fun saveQuickServerSettings(guid: String, profile: ProfileItem, onSaved: () -> Unit = {}) {
         if (!profile.finalMask.isNullOrBlank() && JsonUtil.parseString(profile.finalMask) == null) {
             toast(R.string.main_invalid_final_mask)
             return
         }
         val groupId = uiState.value.selectedGroupId
-        viewModelScope.launch(ioDispatcher) {
+        viewModelScope.launch {
             try {
-                MmkvManager.encodeServerConfig(guid, profile)
-                cacheMutex.withLock { groupDataCache.remove(groupId) }
-                updateGroupUi(groupId, loadGroup(groupId, forceRefresh = true))
-                toastSuccess(R.string.toast_success)
+                withContext(ioDispatcher) {
+                    MmkvManager.encodeServerConfig(guid, profile)
+                    cacheMutex.withLock { groupDataCache.remove(groupId) }
+                    updateGroupUi(groupId, loadGroup(groupId, forceRefresh = true))
+                }
             } catch (error: Exception) {
                 LogUtil.e(AppConfig.TAG, "Failed to save main-panel profile settings", error)
                 toastError(R.string.toast_failure)
+                return@launch
             }
+            onSaved()
+            toastSuccess(R.string.toast_success)
         }
     }
 

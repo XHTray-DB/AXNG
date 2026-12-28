@@ -337,7 +337,12 @@ fun MainScreen(
             profile = profile,
             onDismiss = { quickSettingsTarget = null },
             onSave = { updated ->
-                mainViewModel.saveQuickServerSettings(guid, updated)
+                mainViewModel.saveQuickServerSettings(guid, updated) {
+                    val state = mainViewModel.uiState.value
+                    if (state.isRunning && state.selectedGuid == guid) {
+                        onAction(MainAction.RestartService)
+                    }
+                }
                 quickSettingsTarget = null
             },
         )

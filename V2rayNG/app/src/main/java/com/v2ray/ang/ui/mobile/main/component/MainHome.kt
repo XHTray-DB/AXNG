@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -359,7 +360,11 @@ private fun MainHomeServerSwitcher(
                 )
             }
         }
-        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            modifier = Modifier.heightIn(max = 48.dp * 5 + 16.dp),
+        ) {
             servers.forEach { server ->
                 DropdownMenuItem(
                     text = {
@@ -375,13 +380,6 @@ private fun MainHomeServerSwitcher(
                     },
                 )
             }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.main_home_all_servers)) },
-                onClick = {
-                    menuExpanded = false
-                    onOpenServers()
-                },
-            )
         }
     }
 }

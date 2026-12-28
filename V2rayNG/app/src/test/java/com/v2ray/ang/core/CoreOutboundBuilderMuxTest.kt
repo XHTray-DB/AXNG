@@ -119,6 +119,19 @@ class CoreOutboundBuilderMuxTest {
     }
 
     @Test
+    fun persistedDialModeIsIncludedInGeneratedXrayOutbound() {
+        val storedProfile = profile().apply { dialMode = "ttl.auto" }
+        val reloadedProfile = requireNotNull(
+            JsonUtil.fromJson(JsonUtil.toJson(storedProfile), ProfileItem::class.java)
+        )
+        val outbound = requireNotNull(CoreOutboundBuilder.convert(reloadedProfile))
+        val json = requireNotNull(JsonUtil.parseString(JsonUtil.toJson(outbound)))
+        val sockopt = json.getAsJsonObject("streamSettings")?.getAsJsonObject("sockopt")
+
+        assertEquals("ttl.auto", sockopt?.get("dialMode")?.asString)
+    }
+
+    @Test
     fun xdriveAlwaysEnablesMuxAndDropsInvalidUdp443Policy() {
         val mux = requireNotNull(
             mux(
