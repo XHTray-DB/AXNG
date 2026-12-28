@@ -18,10 +18,10 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: Build-only test pin is v2.5.1; public-release validation remains separately restricted
+        description: Exact v2.5.3 release tag; build-only signing and publication remain separately restricted
         required: true
         type: string
-        default: v2.5.1
+        default: v2.5.3
   push:
     branches:
       - master
@@ -55,13 +55,13 @@ jobs:
         set -euo pipefail
         if [[ "$PUBLISH_RELEASE" == "true" ]]; then
           [[ "$SIGN_WITH_RELEASE_KEY" == "false" ]] || { echo 'Choose either a build-only signed APK or a release, not both'; exit 1; }
-          [[ "$GITHUB_REF" == "refs/heads/task/firevpn-integration" ]] || { echo 'Release is restricted to task/firevpn-integration'; exit 1; }
-          [[ "$RELEASE_TAG" == "v2.4.9" ]] || { echo 'Release tag must be v2.4.9'; exit 1; }
-          [[ "$SOURCE_COMMIT" == "ad055d19e4f7ac6ea221763dc4d9eca1e5beb159" ]] || { echo 'Release source is pinned to the reviewed FireVPN Home fix commit'; exit 1; }
+          [[ "$GITHUB_REF" == "refs/heads/task/axng-v2.5.0-clean-20261228" ]] || { echo 'Release is restricted to task/axng-v2.5.0-clean-20261228'; exit 1; }
+          [[ "$RELEASE_TAG" == "v2.5.3" ]] || { echo 'Release tag must be v2.5.3'; exit 1; }
+          [[ "$SOURCE_COMMIT" == "d92240fc4f762783262f51ce83e745efe8159888" ]] || { echo 'Release source is pinned to the reviewed AXNG v2.5.3 source commit'; exit 1; }
         elif [[ "$SIGN_WITH_RELEASE_KEY" == "true" ]]; then
           [[ "$GITHUB_REF" == "refs/heads/task/axng-v2.5.0-clean-20261228" ]] || { echo 'Build-only release signing is restricted to task/axng-v2.5.0-clean-20261228'; exit 1; }
-          [[ "$RELEASE_TAG" == "v2.5.1" ]] || { echo 'Build-only signing is pinned to v2.5.1'; exit 1; }
-          [[ "$SOURCE_COMMIT" == "04b9ef48689a4e9d1f6c4cde76ffc19a44cbd0a3" ]] || { echo 'Build-only signing is pinned to test source 04b9ef48689a4e9d1f6c4cde76ffc19a44cbd0a3'; exit 1; }
+          [[ "$RELEASE_TAG" == "v2.5.3" ]] || { echo 'Build-only signing is pinned to v2.5.3'; exit 1; }
+          [[ "$SOURCE_COMMIT" == "d92240fc4f762783262f51ce83e745efe8159888" ]] || { echo 'Build-only signing is pinned to v2.5.3 source d92240fc4f762783262f51ce83e745efe8159888'; exit 1; }
         fi
 
     - name: Guard against FireVPN dashboard DOM regression
@@ -307,7 +307,7 @@ jobs:
         java-version: '21'
 
     - name: Check Android signing secret presence only
-      if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.1' && inputs.source_commit == '04b9ef48689a4e9d1f6c4cde76ffc19a44cbd0a3' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228') || (inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration')) }}
+      if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.3' && inputs.source_commit == 'd92240fc4f762783262f51ce83e745efe8159888' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228') || (inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.5.3' && inputs.source_commit == 'd92240fc4f762783262f51ce83e745efe8159888' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228')) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -336,7 +336,7 @@ jobs:
         echo "KEY_PASS=axngtest" >> "$GITHUB_ENV"
 
     - name: Prepare keystore for approved public release
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.5.3' && inputs.source_commit == 'd92240fc4f762783262f51ce83e745efe8159888' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -367,7 +367,7 @@ jobs:
         fi
 
     - name: Sign build-only APKs with the original release key
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.1' && inputs.source_commit == '04b9ef48689a4e9d1f6c4cde76ffc19a44cbd0a3' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.3' && inputs.source_commit == 'd92240fc4f762783262f51ce83e745efe8159888' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -395,7 +395,7 @@ jobs:
         [[ "$count" -eq 5 ]] || { echo "Expected five signed APKs, found $count"; exit 1; }
 
     - name: Verify original release certificate for public release APKs
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.5.3' && inputs.source_commit == 'd92240fc4f762783262f51ce83e745efe8159888' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' }}
       run: |
         set -euo pipefail
         APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
@@ -479,7 +479,7 @@ jobs:
   sign-and-release:
     needs: build
     runs-on: ubuntu-26.04
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.4.9' && inputs.source_commit == 'ad055d19e4f7ac6ea221763dc4d9eca1e5beb159' && github.ref == 'refs/heads/task/firevpn-integration'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.5.3' && inputs.source_commit == 'd92240fc4f762783262f51ce83e745efe8159888' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228'
     permissions:
       contents: write # upload-release-action uploads the five APKs to the release
 
@@ -509,15 +509,14 @@ jobs:
           file: release-files/*.apk
           tag: ${{ inputs.release_tag }}
           target_commit: ${{ inputs.source_commit }}
-          release_name: "AXNG 2.4.9 — Ocean Blue"
+          release_name: "AXNG 2.5.3 — Ocean Blue"
           body: |
             ## What's new
 
-            - Replaced the former purple/lilac colors with the dark Ocean Blue palette across Xray and FireVPN screens.
-            - Unified cards, navigation, notifications, connection controls, and status colors; connected states use soft mint green and disconnected states use red.
-            - Starting FireVPN from Home keeps the Home screen visible instead of switching tabs automatically.
-            - Fixed Home Upload/Download to show FireVPN's live traffic rates and added a Home HTTPS-through-tunnel latency test with a visible result (not ICMP ping).
-            - Preserved AXNG's existing Xray/Aether functionality and the independent FireVPN connection path.
+            - Replaced stale CDN scanner ranges with IPv4/IPv6 snapshots from the providers' published Bunny, Cloudflare, Fastly, and Gcore feeds; removed Akamai and CDN77 as scanner choices because neither has a public complete feed.
+            - Enabled CDN scanning for custom JSON profiles. The scanner updates the primary proxy endpoint while preserving the rest of the configuration.
+            - Added **Enable Mux** to Quick Settings for supported VMess/VLESS profiles, with the handshake-latency and possible throughput tradeoff explained in the app.
+            - Preserved required XDrive multiplexing and custom-authored Mux data when no explicit or global setting overrides it.
 
             ## Build and verification
 
