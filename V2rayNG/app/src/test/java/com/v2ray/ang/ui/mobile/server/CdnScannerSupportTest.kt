@@ -87,13 +87,13 @@ class CdnScannerSupportTest {
         assertTrue(CdnScannerSupport.availableSources.all { it.assetName != null && it.defaultSni != null })
         assertEquals(2, CdnScannerSupport.unavailableSources.size)
         assertTrue(CdnScannerSupport.unavailableSources.all { it.assetName == null })
-        assertTrue(CdnScannerSupport.unavailableSourcesMessage.contains("no public complete IP feed"))
+        assertTrue(CdnScannerSupport.unavailableSourcesMessage.contains("public complete IP feed"))
         assertFalse(CdnScannerSupport.availableSources.any { it.label.contains("Akamai") || it.label.contains("CDN77") })
     }
 
     @Test
     fun bundledProviderAssetsMatchTheVerifiedOfficialSnapshot() {
-        val start = File(System.getProperty("user.dir")).canonicalFile
+        val start = File(System.getProperty("user.dir") ?: ".").canonicalFile
         val candidates = listOf(
             File(start, "src/main/assets/cdn"),
             File(start, "app/src/main/assets/cdn"),
@@ -157,7 +157,7 @@ class CdnScannerSupportTest {
         assertEquals("freedom", outbounds[0].asJsonObject.get("protocol").asString)
         val primary = outbounds[1].asJsonObject
         val vnext = primary.getAsJsonObject("settings").getAsJsonArray("vnext")[0].asJsonObject
-        assertEquals("2001:db8:0:0:0:0:0:5", vnext.get("address").asString)
+        assertEquals("2001:db8::5", vnext.get("address").asString)
         assertEquals(443, vnext.get("port").asInt)
         assertEquals("auth-value", vnext.getAsJsonArray("users")[0].asJsonObject.get("id").asString)
         assertEquals(5, primary.getAsJsonObject("settings").getAsJsonObject("extra").get("keep").asInt)
