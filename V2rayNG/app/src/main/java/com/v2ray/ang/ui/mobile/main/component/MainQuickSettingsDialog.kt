@@ -73,9 +73,15 @@ fun MainQuickSettingsDialog(
                     .verticalScroll(scrollState),
             ) {
                 QuickDialModeField(
+                    profile = profile,
                     value = dialMode,
                     category = dialModeCategory,
-                    onCategoryChange = { dialModeCategory = it },
+                    onCategoryChange = { selected ->
+                        if (selected != dialModeCategory) {
+                            dialModeCategory = selected
+                            dialMode = DialModeQuickSettingsPresets.defaultValue(selected)
+                        }
+                    },
                     onValueChange = { updated ->
                         dialMode = updated
                         DialModeQuickSettingsPresets.categoryFor(updated)?.let { dialModeCategory = it }

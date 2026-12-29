@@ -2,11 +2,19 @@ package com.v2ray.ang.ui.mobile.server
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import com.v2ray.ang.R
+import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.ui.mobile.compose.FormDropdownField
+import com.v2ray.ang.ui.mobile.compose.FormTextField
+import com.v2ray.ang.ui.mobile.compose.SettingsSwitchItem
 
-/** dialModes the core understands as written; picking one fills the field, which stays hand-editable. */
+/** DialModes the core understands as written; picking one fills the field, which stays hand-editable. */
 private val DIAL_MODE_PRESETS = DialModeQuickSettingsPresets.all.map { it.value }
 
 private val NOISE_ITEMS = List(24) { """{"rand":"1200-1230","delay":"10"}""" }.joinToString(",")
@@ -34,41 +42,312 @@ internal fun DialModeField(
         label, value, DIAL_MODE_PRESETS, onValueChange,
         editable = true,
         supportingText = when {
-            value.startsWith("TCP-Spoofing") -> "TCP-Spoofing needs root mode (raw socket), IPv4 only"
+            value.contains("TCP-Spoofing") -> "TCP-Spoofing needs root mode (raw socket), Linux/Android, IPv4 only"
             else -> value.ifBlank { "default" }
         }
     )
 }
 
-/** Category presets plus the original editable DialMode field for advanced/custom values. */
+/** Category-specific builders; the editable raw Decoy value is intentionally absent elsewhere. */
 @Composable
 internal fun QuickDialModeField(
+    profile: ProfileItem,
     value: String,
     category: String?,
     onCategoryChange: (String?) -> Unit,
     onValueChange: (String) -> Unit,
 ) {
+    val initialDecoy = DialModeQuickSettingsPresets.decoyParts(value)
+        ?: DecoyDialModeParts(strict = false, method = "", drop = "auto", target = "chatgpt.com")
+    var decoy by remember(profile, category) { mutableStateOf(initialDecoy) }
+    var hexInput by remember(profile, category) {
+        mutableStateOf(initialDecoy.target.takeIf { initialDecoy.method == "hex" } ?: "160301000100")
+    }
+
+    val initialTtl = DialModeQuickSettingsPresets.listParts(value, "ttl")
+        ?: DialModeListParts(family = "", values = "auto")
+    val initialOob = DialModeQuickSettingsPresets.listParts(value, "oob")
+    var ttlFamily by remember(profile, category) { mutableStateOf(initialTtl.family) }
+    var ttlValues by remember(profile, category) { mutableStateOf(initialTtl.values) }
+    var ttlIpv6Values by remember(profile, category) {
+        mutableStateOf(initialTtl.ipv6Values ?: initialTtl.values)
+    }
+    var oobFamily by remember(profile, category) { mutableStateOf(initialOob?.family ?: "") }
+    var oobValues by remember(profile, category) { mutableStateOf(initialOob?.values ?: "0") }
+    var oobIpv6Values by remember(profile, category) {
+        mutableStateOf(initialOob?.ipv6Values ?: initialOob?.values ?: "0")
+    }
+    var includeOob by remember(profile, category) { mutableStateOf(initialOob != null) }
+
+    var tcpDomain by remember(profile, category) {
+        mutableStateOf(DialModeQuickSettingsPresets.tcpDomainOption(value))
+    }
+
+    fun emitTtl() {
+        val oob = if (includeOob) {
+            DialModeListParts(oobFamily, oobValues, oobIpv6Values.takeIf { oobFamily == "46s" })
+        } else {
+            null
+        }
+        DialModeQuickSettingsPresets.buildTtl(
+            ttlFamily,
+            ttlValues,
+            oob,
+            ttlIpv6Values.takeIf { ttlFamily == "46s" },
+        )?.let(onValueChange)
+    }
+
+    fun emitOob() {
+        DialModeQuickSettingsPresets.buildOob(
+            oobFamily,
+            oobValues,
+            oobIpv6Values.takeIf { oobFamily == "46s" },
+        )?.let(onValueChange)
+    }
+
     Column {
         FormDropdownField(
             label = "DialMode category",
             value = category.orEmpty(),
             options = DialModeQuickSettingsPresets.categories,
-            onValueChange = onCategoryChange,
+            onValueChange = { onCategoryChange(it) },
             placeholder = "Choose a category",
         )
-        category?.let { selectedCategory ->
-            val presets = DialModeQuickSettingsPresets.forCategory(selectedCategory)
-            FormDropdownField(
-                label = selectedCategory,
-                value = presets.firstOrNull { it.value == value }?.label.orEmpty(),
-                options = presets.map { it.label },
-                onValueChange = { selectedLabel ->
-                    presets.firstOrNull { it.label == selectedLabel }?.let { onValueChange(it.value) }
+
+        when (category) {
+            DialModeQuickSettingsPresets.SNI_SPOOFING -> {
+                FormDropdownField(
+                    label = "Decoy method",
+                    value = DialModeQuickSettingsPresets.methodLabel(decoy.method),
+                    options = DialModeQuickSettingsPresets.methodOptions.map { it.first },
+                    onValueChange = { selected ->
+                        val nextMethod = DialModeQuickSettingsPresets.methodValue(selected)
+                        val updated = decoy.copy(
+                            method = nextMethod,
+                            target = if (nextMethod == "hex") hexInput
+                            else if (decoy.method == "hex") DialModeQuickSettingsPresets.domains.first()
+                            else decoy.target,
+                        )
+                        decoy = updated
+                        DialModeQuickSettingsPresets.buildDecoy(updated)?.let(onValueChange)
+                    },
+                )
+                SettingsSwitchItem(
+                    title = "Strict Decoy",
+                    summary = "Close the connection if the configured Decoy cannot be sent",
+                    checked = decoy.strict,
+                    onCheckedChange = { enabled ->
+                        val updated = decoy.copy(strict = enabled)
+                        decoy = updated
+                        DialModeQuickSettingsPresets.buildDecoy(
+                            if (updated.method == "hex") updated.copy(target = hexInput) else updated
+                        )?.let(onValueChange)
+                    },
+                )
+                FormDropdownField(
+                    label = "Decoy drop mode",
+                    value = decoy.drop,
+                    options = DialModeQuickSettingsPresets.dropModes,
+                    onValueChange = { selected ->
+                        val updated = decoy.copy(drop = selected)
+                        decoy = updated
+                        DialModeQuickSettingsPresets.buildDecoy(
+                            if (updated.method == "hex") updated.copy(target = hexInput) else updated
+                        )?.let(onValueChange)
+                    },
+                    supportingText = "auto, auto-ipopt, ipopt, md5, or TTL 1–255",
+                )
+                if (decoy.method == "hex") {
+                    val validHex = DialModeQuickSettingsPresets.buildDecoy(decoy.copy(target = hexInput)) != null
+                    FormTextField(
+                        label = "Decoy hex bytes",
+                        value = hexInput,
+                        onValueChange = { updated ->
+                            hexInput = updated
+                            DialModeQuickSettingsPresets.buildDecoy(decoy.copy(target = updated))?.let(onValueChange)
+                        },
+                        keyboardType = KeyboardType.Ascii,
+                        isError = !validHex,
+                        supportingText = if (validHex) "Even-length hex, at least 6 bytes" else "Enter at least 6 bytes as even-length hexadecimal",
+                    )
+                } else {
+                    FormDropdownField(
+                        label = "Decoy domain",
+                        value = DialModeQuickSettingsPresets.domainOption(decoy.target),
+                        options = DialModeQuickSettingsPresets.domainOptions,
+                        onValueChange = { selected ->
+                            val updated = decoy.copy(target = DialModeQuickSettingsPresets.domainValue(selected))
+                            decoy = updated
+                            DialModeQuickSettingsPresets.buildDecoy(updated)?.let(onValueChange)
+                        },
+                        placeholder = "Choose one domain or all four",
+                    )
+                }
+            }
+
+            DialModeQuickSettingsPresets.TCP_SPOOFING -> {
+                FormDropdownField(
+                    label = "TCP-Spoofing domain",
+                    value = tcpDomain,
+                    options = DialModeQuickSettingsPresets.tcpDomainOptions,
+                    onValueChange = { selected ->
+                        tcpDomain = selected
+                        onValueChange(DialModeQuickSettingsPresets.tcpValue(selected))
+                    },
+                    supportingText = "Requires raw socket/root mode; Linux/Android and IPv4 only",
+                )
+            }
+
+            DialModeQuickSettingsPresets.TTL_AUTO -> {
+                FormDropdownField(
+                    label = "TTL family filter",
+                    value = DialModeQuickSettingsPresets.familyOption(ttlFamily),
+                    options = DialModeQuickSettingsPresets.familyOptions,
+                    onValueChange = { selected ->
+                        val nextFamily = DialModeQuickSettingsPresets.familyValue(selected)
+                        if (nextFamily == "46s" && ttlFamily != "46s") ttlIpv6Values = ttlValues
+                        ttlFamily = nextFamily
+                        emitTtl()
+                    },
+                )
+                val ttlValid = DialModeQuickSettingsPresets.buildTtl(
+                    ttlFamily,
+                    ttlValues,
+                    ipv6Values = ttlIpv6Values.takeIf { ttlFamily == "46s" },
+                ) != null
+                FormTextField(
+                    label = if (ttlFamily == "46s") "TTL IPv4 values / alternatives" else "TTL values / alternatives",
+                    value = ttlValues,
+                    onValueChange = { updated ->
+                        ttlValues = updated
+                        emitTtl()
+                    },
+                    keyboardType = KeyboardType.Ascii,
+                    isError = !ttlValid,
+                    supportingText = if (ttlValid) "1–255, auto, or _; use commas for writes and || for alternatives" else "Use 1–255, auto, or _; separate alternatives with ||",
+                )
+                if (ttlFamily == "46s") {
+                    FormTextField(
+                        label = "TTL IPv6 values / alternatives",
+                        value = ttlIpv6Values,
+                        onValueChange = { updated ->
+                            ttlIpv6Values = updated
+                            emitTtl()
+                        },
+                        keyboardType = KeyboardType.Ascii,
+                        isError = !ttlValid,
+                        supportingText = if (ttlValid) "Same number of alternatives as IPv4; 1–255, auto, or _" else "Match the IPv4 alternative count; use 1–255, auto, or _",
+                    )
+                }
+                SettingsSwitchItem(
+                    title = "Combine with TLH (OOB)",
+                    summary = "Apply a TTL and an out-of-band byte sequence in each selected alternative",
+                    checked = includeOob,
+                    onCheckedChange = { enabled ->
+                        includeOob = enabled
+                        emitTtl()
+                    },
+                )
+                if (includeOob) {
+                    FormDropdownField(
+                        label = "TLH family filter",
+                        value = DialModeQuickSettingsPresets.familyOption(oobFamily),
+                        options = DialModeQuickSettingsPresets.familyOptions,
+                        onValueChange = { selected ->
+                            val nextFamily = DialModeQuickSettingsPresets.familyValue(selected)
+                            if (nextFamily == "46s" && oobFamily != "46s") oobIpv6Values = oobValues
+                            oobFamily = nextFamily
+                            emitTtl()
+                        },
+                    )
+                    val oobValid = DialModeQuickSettingsPresets.buildOob(
+                        oobFamily,
+                        oobValues,
+                        oobIpv6Values.takeIf { oobFamily == "46s" },
+                    ) != null
+                    FormTextField(
+                        label = if (oobFamily == "46s") "TLH IPv4 bytes / alternatives" else "TLH bytes / alternatives",
+                        value = oobValues,
+                        onValueChange = { updated ->
+                            oobValues = updated
+                            emitTtl()
+                        },
+                        keyboardType = KeyboardType.Ascii,
+                        isError = !oobValid,
+                        supportingText = if (oobValid) "0–255 or _; use commas for writes and || for alternatives" else "Use 0–255 or _; separate alternatives with ||",
+                    )
+                    if (oobFamily == "46s") {
+                        FormTextField(
+                            label = "TLH IPv6 bytes / alternatives",
+                            value = oobIpv6Values,
+                            onValueChange = { updated ->
+                                oobIpv6Values = updated
+                                emitTtl()
+                            },
+                            keyboardType = KeyboardType.Ascii,
+                            isError = !oobValid,
+                            supportingText = if (oobValid) "Same number of alternatives as IPv4; 0–255 or _" else "Match the IPv4 alternative count; use 0–255 or _",
+                        )
+                    }
+                }
+            }
+
+            DialModeQuickSettingsPresets.TLH -> {
+                FormDropdownField(
+                    label = "TLH family filter",
+                    value = DialModeQuickSettingsPresets.familyOption(oobFamily),
+                    options = DialModeQuickSettingsPresets.familyOptions,
+                    onValueChange = { selected ->
+                        val nextFamily = DialModeQuickSettingsPresets.familyValue(selected)
+                        if (nextFamily == "46s" && oobFamily != "46s") oobIpv6Values = oobValues
+                        oobFamily = nextFamily
+                        emitOob()
+                    },
+                )
+                val oobValid = DialModeQuickSettingsPresets.buildOob(
+                    oobFamily,
+                    oobValues,
+                    oobIpv6Values.takeIf { oobFamily == "46s" },
+                ) != null
+                FormTextField(
+                    label = if (oobFamily == "46s") "TLH IPv4 bytes / alternatives" else "TLH bytes / alternatives",
+                    value = oobValues,
+                    onValueChange = { updated ->
+                        oobValues = updated
+                        emitOob()
+                    },
+                    keyboardType = KeyboardType.Ascii,
+                    isError = !oobValid,
+                    supportingText = if (oobValid) "0–255 or _; use commas for writes and || for alternatives" else "Use 0–255 or _; separate alternatives with ||",
+                )
+                if (oobFamily == "46s") {
+                    FormTextField(
+                        label = "TLH IPv6 bytes / alternatives",
+                        value = oobIpv6Values,
+                        onValueChange = { updated ->
+                            oobIpv6Values = updated
+                            emitOob()
+                        },
+                        keyboardType = KeyboardType.Ascii,
+                        isError = !oobValid,
+                        supportingText = if (oobValid) "Same number of alternatives as IPv4; 0–255 or _" else "Match the IPv4 alternative count; use 0–255 or _",
+                    )
+                }
+            }
+        }
+        if (DialModeQuickSettingsPresets.showRawField(category)) {
+            DialModeField(
+                value = value,
+                label = "DialMode (raw)",
+                onValueChange = { raw ->
+                    DialModeQuickSettingsPresets.decoyParts(raw)?.let { parsed ->
+                        decoy = parsed
+                        if (parsed.method == "hex") hexInput = parsed.target
+                    }
+                    onValueChange(raw)
                 },
-                placeholder = "Choose a mode",
             )
         }
-        DialModeField(value = value, label = "DialMode (raw)", onValueChange = onValueChange)
     }
 }
 
