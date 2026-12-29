@@ -72,7 +72,7 @@ fun MainQuickSettingsDialog(
             null
         }
     }
-    val canResolveTcpAddress = profile.configType != EConfigType.CUSTOM ||
+    val canResolveAddress = profile.configType != EConfigType.CUSTOM ||
         customTarget is CdnScannerSupport.CustomTargetResult.Supported
     val tcpProbePort = (customTarget as? CdnScannerSupport.CustomTargetResult.Supported)
         ?.target?.port ?: profile.serverPort?.toIntOrNull()?.takeIf { it in 1..65_535 } ?: 443
@@ -104,18 +104,20 @@ fun MainQuickSettingsDialog(
                         DialModeQuickSettingsPresets.categoryFor(updated)?.let { dialModeCategory = it }
                     },
                     tcpProbePort = tcpProbePort,
-                    canResolveTcpAddress = canResolveTcpAddress,
-                    onTcpAddressResolved = { address ->
+                    canResolveAddress = canResolveAddress,
+                    onAddressResolved = { address ->
                         profileAddress = address
                         if (profile.configType == EConfigType.CUSTOM) {
                             customRawConfig?.let { raw ->
-                                CdnScannerSupport.replacePrimaryAddress(raw, address)
+                                CdnScannerSupport.replacePrimaryTarget(raw, address)
                                     ?.let { customRawConfig = it }
                             }
                         }
                     },
                 )
-                if (dialModeCategory == DialModeQuickSettingsPresets.TCP_SPOOFING) {
+                if (dialModeCategory == DialModeQuickSettingsPresets.TCP_SPOOFING ||
+                    dialModeCategory == DialModeQuickSettingsPresets.SNI_SPOOFING
+                ) {
                     Text(
                         text = "Profile address: ${profileAddress.ifBlank { "not set" }}",
                         style = MaterialTheme.typography.bodySmall,

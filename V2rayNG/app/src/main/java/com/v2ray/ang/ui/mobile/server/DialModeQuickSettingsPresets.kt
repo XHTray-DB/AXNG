@@ -53,11 +53,16 @@ internal object DialModeQuickSettingsPresets {
         "Any IP family", "IPv4 only", "IPv6 only", "IPv4 + IPv6 (same list)", "IPv4 + IPv6 (separate lists)"
     )
 
-    private val exampleSniMethods = listOf("clienthello", "fullhello", "hellostart", "hostname")
+    private val exampleSniMethods = listOf("clienthello", "fullhello", "hellostart", "hostname", "hex")
     val sniSpoofing: List<DialModeQuickPreset> = buildList {
         for (strict in listOf(false, true)) {
             for (method in exampleSniMethods) {
-                for (domain in domains) {
+                val targets = if (method == "hex") {
+                    listOf("160301000100")
+                } else {
+                    domains + ALL_DOMAINS_VALUE
+                }
+                for (domain in targets) {
                     val strictPart = if (strict) "strict." else ""
                     val value = "Decoy222.$strictPart$method.auto.$domain"
                     add(DialModeQuickPreset(value, value))
@@ -85,8 +90,8 @@ internal object DialModeQuickSettingsPresets {
     fun showRawField(category: String?): Boolean = category == SNI_SPOOFING
 
     fun defaultValue(category: String?): String = when (category) {
-        SNI_SPOOFING -> "Decoy222.clienthello.auto.chatgpt.com"
-        TCP_SPOOFING -> "TCP-Spoofing.chatgpt.com"
+        SNI_SPOOFING -> "Decoy222.clienthello.auto.$ALL_DOMAINS_VALUE"
+        TCP_SPOOFING -> "TCP-Spoofing.auth.vercel.com"
         TTL_AUTO -> "ttl.auto"
         TLH -> "oob.0"
         else -> ""

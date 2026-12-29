@@ -146,6 +146,12 @@ internal object CdnScannerSupport {
 
     fun replacePrimaryAddress(raw: String, newAddress: String): String? {
         if (parseIp(newAddress) == null) return null
+        return replacePrimaryTarget(raw, newAddress)
+    }
+
+    /** Replaces the first proxy endpoint with a DNS hostname or IP chosen by a DialMode probe. */
+    fun replacePrimaryTarget(raw: String, newAddress: String): String? {
+        if (parseIp(newAddress) == null && !isValidHostname(newAddress)) return null
         val root = runCatching { JsonParser.parseString(raw) }.getOrNull()
             ?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
         val outbounds = root.get("outbounds")?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
@@ -167,6 +173,15 @@ internal object CdnScannerSupport {
             location.addressObject.addProperty(location.addressField, newAddress)
         }
         return GsonBuilder().setPrettyPrinting().create().toJson(root)
+    }
+
+    private fun isValidHostname(value: String): Boolean {
+        if (value.isBlank() || value != value.trim() || value.length > 253 || value.endsWith('.')) return false
+        return value.split('.').all { label ->
+            label.isNotEmpty() && label.length <= 63 &&
+                label.first().isLetterOrDigit() && label.last().isLetterOrDigit() &&
+                label.all { it.isLetterOrDigit() || it == '-' }
+        }
     }
 
     private data class EndpointLocation(

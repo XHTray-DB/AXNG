@@ -9,6 +9,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import com.v2ray.ang.R
@@ -60,9 +62,19 @@ internal fun QuickDialModeField(
     onCategoryChange: (String?) -> Unit,
     onValueChange: (String) -> Unit,
     tcpProbePort: Int = 443,
-    canResolveTcpAddress: Boolean = true,
-    onTcpAddressResolved: (String) -> Unit = {},
+    canResolveAddress: Boolean = true,
+    onAddressResolved: (String) -> Unit = {},
 ) {
+    val context = LocalContext.current
+    var capabilitySnapshot by remember(context) {
+        mutableStateOf(DialModeCapabilityCache.cached(context))
+    }
+    LaunchedEffect(context) {
+        if (capabilitySnapshot == null) {
+            capabilitySnapshot = DialModeCapabilityCache.getOrDetect(context)
+        }
+    }
+
     val initialDecoy = DialModeQuickSettingsPresets.decoyParts(value)
         ?: DecoyDialModeParts(strict = false, method = "", drop = "auto", target = "chatgpt.com")
     var decoy by remember(profile, category) { mutableStateOf(initialDecoy) }
@@ -88,45 +100,63 @@ internal fun QuickDialModeField(
     var tcpDomain by remember(profile, category) {
         mutableStateOf(DialModeQuickSettingsPresets.tcpDomainOption(value))
     }
-    var tcpProbeResults by remember(profile, category) {
+    var domainProbeResults by remember(profile, category) {
         mutableStateOf(emptyList<TcpSpoofingProbeResult>())
     }
-    var tcpProbeStatus by remember(profile, category) { mutableStateOf("") }
-    var isResolvingTcp by remember(profile, category) { mutableStateOf(false) }
+    var domainProbeStatus by remember(profile, category) { mutableStateOf("") }
+    var isResolvingDomains by remember(profile, category) { mutableStateOf(false) }
 
-    LaunchedEffect(profile, category, tcpDomain, tcpProbePort, canResolveTcpAddress) {
-        if (category != DialModeQuickSettingsPresets.TCP_SPOOFING) return@LaunchedEffect
-        if (!canResolveTcpAddress) {
-            tcpProbeResults = emptyList()
-            tcpProbeStatus = "This Custom JSON endpoint is not supported for automatic address updates."
+    LaunchedEffect(profile, category, value, tcpDomain, tcpProbePort, canResolveAddress) {
+        val isTcpSpoofing = category == DialModeQuickSettingsPresets.TCP_SPOOFING
+        val isSniSpoofing = category == DialModeQuickSettingsPresets.SNI_SPOOFING
+        if (!isTcpSpoofing && !isSniSpoofing) return@LaunchedEffect
+        if (!canResolveAddress) {
+            domainProbeResults = emptyList()
+            domainProbeStatus = "This Custom JSON endpoint is not supported for automatic address updates."
             return@LaunchedEffect
         }
-        val domains = DialModeQuickSettingsPresets.tcpDomainsForOption(tcpDomain)
+
+        val domains = if (isTcpSpoofing) {
+            DialModeQuickSettingsPresets.tcpDomainsForOption(tcpDomain)
+        } else {
+            TcpSpoofingDomainProbe.decoyDomains(value)
+        }
         if (domains.isEmpty()) {
-            tcpProbeResults = emptyList()
-            tcpProbeStatus = "Choose a TCP-Spoofing hostname to resolve and test."
+            domainProbeResults = emptyList()
+            domainProbeStatus = if (isTcpSpoofing) {
+                "Choose a TCP-Spoofing hostname to resolve and test."
+            } else {
+                "This Decoy method has no hostname to resolve."
+            }
             return@LaunchedEffect
         }
 
-        isResolvingTcp = true
-        tcpProbeResults = emptyList()
-        tcpProbeStatus = "Resolving DNS and testing TCP/TLS latency on port $tcpProbePort…"
+        isResolvingDomains = true
+        domainProbeResults = emptyList()
+        domainProbeStatus = "Resolving DNS and testing TCP/TLS latency on port $tcpProbePort…"
         try {
             val results = TcpSpoofingDomainProbe.resolveAndProbe(domains, tcpProbePort)
-            tcpProbeResults = results
-            val fastest = TcpSpoofingDomainProbe.fastest(results)
-            if (fastest?.ip != null) {
-                onTcpAddressResolved(fastest.ip)
-                tcpProbeStatus = "Fastest IP ${fastest.ip} (${fastest.latencyMillis} ms) will be saved as the profile address."
+            domainProbeResults = results
+            val selected = TcpSpoofingDomainProbe.selectAddress(results, ipv4Only = false)
+            if (selected != null) {
+                onAddressResolved(selected.address)
+                val latency = selected.result.latencyMillis?.let { " ($it ms)" }.orEmpty()
+                domainProbeStatus = when {
+                    selected.result.ip == null -> "DNS returned no IP; keeping ${selected.address} as the profile address."
+                    selected.usedFallback -> "All eligible TCP/TLS probes failed; keeping the first attempted address ${selected.address}."
+                    else -> "Fastest IP ${selected.address}$latency will be saved as the profile address."
+                }
             } else {
-                tcpProbeStatus = "No IPv4 IP completed a TCP/TLS probe; the profile address was left unchanged."
+                domainProbeStatus = "No address was returned; the existing profile address is unchanged."
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            tcpProbeStatus = "DNS or TCP/TLS testing failed; the profile address was left unchanged."
+            val fallbackDomain = domains.first()
+            onAddressResolved(fallbackDomain)
+            domainProbeStatus = "DNS or TCP/TLS testing failed; keeping $fallbackDomain as the profile address."
         } finally {
-            isResolvingTcp = false
+            isResolvingDomains = false
         }
     }
 
@@ -160,6 +190,7 @@ internal fun QuickDialModeField(
             onValueChange = { onCategoryChange(it) },
             placeholder = "Choose a category",
         )
+        DialModeCapabilitySummary(capabilitySnapshot)
 
         when (category) {
             DialModeQuickSettingsPresets.SNI_SPOOFING -> {
@@ -230,6 +261,7 @@ internal fun QuickDialModeField(
                         placeholder = "Choose one domain or all four",
                     )
                 }
+                DialModeProbeSummary(domainProbeStatus, isResolvingDomains, domainProbeResults, ipv4Only = false)
             }
 
             DialModeQuickSettingsPresets.TCP_SPOOFING -> {
@@ -241,26 +273,9 @@ internal fun QuickDialModeField(
                         tcpDomain = selected
                         onValueChange(DialModeQuickSettingsPresets.tcpValue(selected))
                     },
-                    supportingText = "Shows all IPs; the fastest IPv4 is saved because TCP-Spoofing requires IPv4. Hostname stays in DialMode.",
+                    supportingText = "Shows IPv4/IPv6 addresses; the fastest available IP is saved. The hostname stays in DialMode.",
                 )
-                Text(
-                    text = if (isResolvingTcp) {
-                        "Resolving DNS and testing TCP/TLS latency…"
-                    } else {
-                        tcpProbeStatus
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                tcpProbeResults.forEach { result ->
-                    val address = result.ip ?: "No DNS address"
-                    val latency = result.latencyMillis?.let { "$it ms" }
-                        ?: if (result.ip == null) "no IPs" else "unreachable"
-                    val family = result.ip?.let { if (':' in it) "IPv6 (not eligible)" else "IPv4" }
-                    Text(
-                        text = "${result.domain} · $address${family?.let { " · $it" }.orEmpty()} · $latency",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                DialModeProbeSummary(domainProbeStatus, isResolvingDomains, domainProbeResults, ipv4Only = false)
             }
 
             DialModeQuickSettingsPresets.TTL_AUTO -> {
@@ -413,6 +428,91 @@ internal fun QuickDialModeField(
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun DialModeCapabilitySummary(snapshot: DialModeCapabilitySnapshot?) {
+    Text(
+        text = "Device capability checks (cached for this app install)",
+        style = MaterialTheme.typography.labelMedium,
+    )
+    if (snapshot == null) {
+        Text("Checking network, root, and helper prerequisites…", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+
+    DialModeCapabilityRow(
+        "SniSpoofing / Decoy",
+        snapshot.standardTcpModesAvailable,
+        if (snapshot.internetPermission) "Android TCP; no root required" else "Internet permission unavailable",
+    )
+    DialModeCapabilityRow(
+        "TCPSpoofing",
+        snapshot.tcpSpoofingAvailable,
+        if (snapshot.internetPermission) "Standalone mode uses Decoy's ordinary TCP socket; no root/raw socket" else "Internet permission unavailable",
+    )
+    DialModeCapabilityRow(
+        "TCPSpoofing + TTL/OOB",
+        snapshot.tcpSpoofingCombinedAvailable,
+        when {
+            !snapshot.internetPermission -> "Internet permission unavailable"
+            !snapshot.rootGranted -> "Root access not granted for the legacy raw path"
+            !snapshot.tcpSpoofingHelperInstalled -> "TCP-Spoofing helper missing or not executable"
+            else -> "Root and helper detected for the legacy raw path"
+        },
+    )
+    DialModeCapabilityRow(
+        "TTL.Auto",
+        snapshot.standardTcpModesAvailable,
+        if (snapshot.internetPermission) "Android TCP; no root required" else "Internet permission unavailable",
+    )
+    DialModeCapabilityRow(
+        "TLH / OOB",
+        snapshot.standardTcpModesAvailable,
+        if (snapshot.internetPermission) "Android TCP; no root required" else "Internet permission unavailable",
+    )
+    Text(
+        "Decoy methods: clienthello, fullhello, hellostart, hostname, and hex; drop modes: auto, auto-ipopt, ipopt, md5, and TTL 1–255. Combining TCP-Spoofing with TTL/OOB retains the legacy raw path and can require root/helper access.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun DialModeCapabilityRow(label: String, available: Boolean, detail: String) {
+    Text(
+        text = "${if (available) "✓" else "✕"} $label — $detail",
+        color = if (available) Color(0xFF2E7D32) else Color(0xFFC62828),
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun DialModeProbeSummary(
+    status: String,
+    isResolving: Boolean,
+    results: List<TcpSpoofingProbeResult>,
+    ipv4Only: Boolean,
+) {
+    Text(
+        text = if (isResolving) "Resolving DNS and testing TCP/TLS latency…" else status,
+        style = MaterialTheme.typography.bodySmall,
+    )
+    results.forEach { result ->
+        val address = result.ip ?: "No DNS address"
+        val latency = result.latencyMillis?.let { "$it ms" }
+            ?: if (result.ip == null) "no IPs" else "unreachable"
+        val family = result.ip?.let {
+            when {
+                ':' in it && ipv4Only -> "IPv6 (not eligible)"
+                ':' in it -> "IPv6"
+                else -> "IPv4"
+            }
+        }
+        Text(
+            text = "${result.domain} · $address${family?.let { " · $it" }.orEmpty()} · $latency",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

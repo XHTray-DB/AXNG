@@ -167,6 +167,12 @@ class CdnScannerSupportTest {
         assertEquals("unchanged.test", outbounds[2].asJsonObject.getAsJsonObject("settings")
             .get("address").asString)
         assertTrue(result.getAsJsonObject("customRoot").get("keep").asBoolean)
+
+        val hostnameFallback = JsonParser.parseString(
+            CdnScannerSupport.replacePrimaryTarget(raw, "auth.vercel.com"),
+        ).asJsonObject.getAsJsonArray("outbounds")[1].asJsonObject
+            .getAsJsonObject("settings").getAsJsonArray("vnext")[0].asJsonObject
+        assertEquals("auth.vercel.com", hostnameFallback.get("address").asString)
     }
 
     @Test
@@ -189,6 +195,10 @@ class CdnScannerSupportTest {
         assertNull(CdnScannerSupport.replacePrimaryAddress(
             """{"outbounds":[{"protocol":"vless","settings":{"address":"proxy.test","port":443}}]}""",
             "192.0.2.999",
+        ))
+        assertNull(CdnScannerSupport.replacePrimaryTarget(
+            """{"outbounds":[{"protocol":"vless","settings":{"address":"proxy.test","port":443}}]}""",
+            "not a host/target",
         ))
     }
 

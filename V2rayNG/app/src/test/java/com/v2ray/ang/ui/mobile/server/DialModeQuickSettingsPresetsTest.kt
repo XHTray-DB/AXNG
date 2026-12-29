@@ -45,6 +45,19 @@ class DialModeQuickSettingsPresetsTest {
             "chatgpt.com|grok.com|hcapcha.com|linkedin.com",
             DialModeQuickSettingsPresets.domainValue(DialModeQuickSettingsPresets.domainOptions.last()),
         )
+        assertEquals(
+            "Decoy222.clienthello.auto.chatgpt.com|grok.com|hcapcha.com|linkedin.com",
+            DialModeQuickSettingsPresets.defaultValue(DialModeQuickSettingsPresets.SNI_SPOOFING),
+        )
+        assertEquals(
+            "TCP-Spoofing.auth.vercel.com",
+            DialModeQuickSettingsPresets.defaultValue(DialModeQuickSettingsPresets.TCP_SPOOFING),
+        )
+        assertTrue(DialModeQuickSettingsPresets.sniSpoofing.any { it.value.contains("hostname.auto.") })
+        assertTrue(DialModeQuickSettingsPresets.sniSpoofing.any { it.value.contains("hex.auto.160301000100") })
+        assertTrue(DialModeQuickSettingsPresets.sniSpoofing.any {
+            it.value == "Decoy222.strict.fullhello.auto.chatgpt.com|grok.com|hcapcha.com|linkedin.com"
+        })
 
         val targets = DialModeQuickSettingsPresets.domains +
             DialModeQuickSettingsPresets.domainValue(DialModeQuickSettingsPresets.domainOptions.last())
