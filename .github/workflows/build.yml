@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: Exact v2.5.3 release tag; build-only signing and publication remain separately restricted
+        description: v2.5.3 public-release tag or the exact v2.5.4 test-build tag; publication stays pinned
         required: true
         type: string
         default: v2.5.3
@@ -60,8 +60,14 @@ jobs:
           [[ "$SOURCE_COMMIT" == "349a863cb8916a85fe9cc4782f891df7a10f91b6" ]] || { echo 'Release source is pinned to the corrected AXNG v2.5.3 source commit'; exit 1; }
         elif [[ "$SIGN_WITH_RELEASE_KEY" == "true" ]]; then
           [[ "$GITHUB_REF" == "refs/heads/task/axng-v2.5.0-clean-20261228" ]] || { echo 'Build-only release signing is restricted to task/axng-v2.5.0-clean-20261228'; exit 1; }
-          [[ "$RELEASE_TAG" == "v2.5.3" ]] || { echo 'Build-only signing is pinned to v2.5.3'; exit 1; }
-          [[ "$SOURCE_COMMIT" == "349a863cb8916a85fe9cc4782f891df7a10f91b6" ]] || { echo 'Build-only signing is pinned to v2.5.3 source 349a863cb8916a85fe9cc4782f891df7a10f91b6'; exit 1; }
+          if [[ "$RELEASE_TAG" == "v2.5.4" ]]; then
+            [[ "$SOURCE_COMMIT" == "cb83ea6bdebad0b64a8c394bac470423be3acde3" ]] || { echo 'Build-only signing is pinned to v2.5.4 source cb83ea6bdebad0b64a8c394bac470423be3acde3'; exit 1; }
+          elif [[ "$RELEASE_TAG" == "v2.5.3" ]]; then
+            [[ "$SOURCE_COMMIT" == "349a863cb8916a85fe9cc4782f891df7a10f91b6" ]] || { echo 'Build-only signing is pinned to v2.5.3 source 349a863cb8916a85fe9cc4782f891df7a10f91b6'; exit 1; }
+          else
+            echo 'Build-only signing is limited to v2.5.3 and the exact v2.5.4 test build'
+            exit 1
+          fi
         fi
 
     - name: Guard against FireVPN dashboard DOM regression
@@ -307,7 +313,7 @@ jobs:
         java-version: '21'
 
     - name: Check Android signing secret presence only
-      if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228') || (inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228')) }}
+      if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228') || (inputs.publish_release == true && inputs.sign_with_release_key == false && inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228') || (inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.4' && inputs.source_commit == 'cb83ea6bdebad0b64a8c394bac470423be3acde3' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228')) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -367,7 +373,7 @@ jobs:
         fi
 
     - name: Sign build-only APKs with the original release key
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' && ((inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6') || (inputs.release_tag == 'v2.5.4' && inputs.source_commit == 'cb83ea6bdebad0b64a8c394bac470423be3acde3')) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
