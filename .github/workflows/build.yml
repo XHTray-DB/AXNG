@@ -223,8 +223,8 @@ jobs:
         git -C Xray-core-fix apply ../patches/fix-su-path.patch
         git -C Xray-core-fix apply --check ../patches/xray-official-fixes.patch
         git -C Xray-core-fix apply ../patches/xray-official-fixes.patch
-        git -C Xray-core-fix apply --check ../patches/xray-tcpspoofing-decoy.patch
-        git -C Xray-core-fix apply ../patches/xray-tcpspoofing-decoy.patch
+        git -C Xray-core-fix apply --unidiff-zero --check ../patches/xray-tcpspoofing-decoy.patch
+        git -C Xray-core-fix apply --unidiff-zero ../patches/xray-tcpspoofing-decoy.patch
         cd AndroidLibXrayLite
         EXPECTED_XRAY_REPLACE='replace github.com/xtls/xray-core => github.com/XHTray-DB/Xray-core v0.0.0-20261216204658-e18c498873fd'
         grep -Fx "$EXPECTED_XRAY_REPLACE" go.mod
@@ -236,12 +236,13 @@ jobs:
       with:
         go-version: '1.27.2'
 
-    - name: Test pinned Xray fixes and TCP-Spoofing Decoy path
+    - name: Test pinned Xray fixes and raw/root TCP-Spoofing path
       run: |
         set -euo pipefail
         cd Xray-core-fix
         go test ./common/buf
         go test ./app/dns -run '^TestImplicitLocalDNSClientTimeout$' -count=1
+        go test ./transport/internet/tcpspoofing -count=1
         go test ./transport/internet -count=1
         go test ./infra/conf -count=1
 
