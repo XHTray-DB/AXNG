@@ -1,0 +1,204 @@
+diff --git a/transport/internet/system_dialer.go b/transport/internet/system_dialer.go
+index 126a393..21c79d0 100644
+--- a/transport/internet/system_dialer.go
++++ b/transport/internet/system_dialer.go
+@@ -27,6 +27,11 @@ var (
+ // decoyUDPWarning: said once, a freedom outbound dials UDP all the time.
+ var decoyUDPWarning sync.Once
+ 
++var (
++	tcpSpoofingDialModeDiagnostic    sync.Once
++	tcpSpoofingDialFailureDiagnostic sync.Once
++)
++
+ type SystemDialer interface {
+ 	Dial(ctx context.Context, source net.Address, destination net.Destination, sockopt *SocketConfig) (net.Conn, error)
+ 	DestIpAddress() net.IP
+@@ -72,6 +77,9 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
+ 	// TCP-Spoofing is always the root/raw-socket path; do not substitute the Decoy wrapper.
+ 	rawTcpSpoof := tcpSpoof && tcpSpoofingUsesRaw(dialOpts)
+ 	if rawTcpSpoof {
++		tcpSpoofingDialModeDiagnostic.Do(func() {
++			errors.LogInfo(ctx, "TCP-Spoofing diagnostic: DialMode reached the Xray TCP dialer")
++		})
+ 		// the raw socket must listen before the dial: the SYN-ACK arrives during it
+ 		if err := tcpspoofing.Start(); err != nil {
+ 			return nil, err
+@@ -80,6 +88,11 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
+ 
+ 	conn, err := d.DialInitial(ctx, src, dest, sockopt)
+ 	if err != nil {
++		if rawTcpSpoof {
++			tcpSpoofingDialFailureDiagnostic.Do(func() {
++				errors.LogWarning(ctx, "TCP-Spoofing diagnostic: TCP dial failed before SYN-ACK processing")
++			})
++		}
+ 		return conn, err
+ 	}
+ 
+diff --git a/transport/internet/tcpspoofing/conn_linux.go b/transport/internet/tcpspoofing/conn_linux.go
+index 921839b..1660457 100644
+--- a/transport/internet/tcpspoofing/conn_linux.go
++++ b/transport/internet/tcpspoofing/conn_linux.go
+@@ -41,6 +41,20 @@ var (
+ 	senderFile  *os.File
+ 	senderReady bool
+ 	snifferFile *os.File
++
++	rawStartFailureDiagnostic        sync.Once
++	rawHelperSocketsReadyDiagnostic  sync.Once
++	rawSnifferReadyDiagnostic        sync.Once
++	rawSnifferSetupFailureDiagnostic sync.Once
++	rawSenderSocketFailureDiagnostic sync.Once
++	rawSenderSetupFailureDiagnostic  sync.Once
++	rawSenderReadyDiagnostic         sync.Once
++	synAckObservedDiagnostic         sync.Once
++	synAckMissingDiagnostic          sync.Once
++	ipv6Diagnostic                   sync.Once
++	nonTCPAddressDiagnostic          sync.Once
++	fakePacketSendFailureDiagnostic  sync.Once
++	fakePacketSentDiagnostic         sync.Once
+ )
+ 
+ // Start opens the raw socket that watches inbound SYN-ACKs. On Android, an
+@@ -56,16 +70,27 @@ func Start() error {
+ 	senderReady = false
+ 	var fd int
+ 	var err error
++	usedRootHelper := false
+ 	if runtime.GOOS == "android" {
+ 		path, enabled, bypassMark, socketDir := rootHelperEnabled()
+ 		if enabled {
+ 			if path == "" || bypassMark == 0 || socketDir == "" {
++				rawStartFailureDiagnostic.Do(func() {
++					errors.LogWarning(context.Background(), "TCP-Spoofing diagnostic: root-helper raw socket acquisition failed")
++				})
+ 				return errors.New("TCP-Spoofing: root helper is enabled without a path, output bypass mark, or writable socket directory")
+ 			}
++			usedRootHelper = true
+ 			fd, senderFd, err = acquireRootSockets(path, bypassMark, socketDir)
+ 			if err != nil {
++				rawStartFailureDiagnostic.Do(func() {
++					errors.LogWarning(context.Background(), "TCP-Spoofing diagnostic: root-helper raw socket acquisition failed")
++				})
+ 				return err
+ 			}
++			rawHelperSocketsReadyDiagnostic.Do(func() {
++				errors.LogInfo(context.Background(), "TCP-Spoofing diagnostic: root helper supplied raw sniffer and sender sockets")
++			})
+ 			senderFile = os.NewFile(uintptr(senderFd), "tcpspoofing-sender")
+ 			snifferFile = os.NewFile(uintptr(fd), "tcpspoofing-sniffer")
+ 		} else {
+@@ -75,14 +100,25 @@ func Start() error {
+ 		fd, err = openSniffer()
+ 	}
+ 	if err != nil {
++		rawStartFailureDiagnostic.Do(func() {
++			errors.LogWarning(context.Background(), "TCP-Spoofing diagnostic: raw sniffer socket acquisition failed")
++		})
+ 		startErr = errors.New("TCP-Spoofing needs root (raw socket), run the core in root mode").Base(err)
+ 		return startErr
+ 	}
++	if !usedRootHelper {
++		rawSnifferReadyDiagnostic.Do(func() {
++			errors.LogInfo(context.Background(), "TCP-Spoofing diagnostic: raw sniffer socket acquired directly")
++		})
++	}
+ 	if snifferFile == nil {
+ 		snifferFile = os.NewFile(uintptr(fd), "tcpspoofing-sniffer")
+ 	}
+ 	// Bounded polling allows shutdown without closing a descriptor in use.
+ 	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 200000}); err != nil {
++		rawSnifferSetupFailureDiagnostic.Do(func() {
++			errors.LogWarning(context.Background(), "TCP-Spoofing diagnostic: raw sniffer socket setup failed")
++		})
+ 		_ = snifferFile.Close()
+ 		snifferFile = nil
+ 		if senderFile != nil {
+@@ -187,12 +223,18 @@ func sender(controllers []Controller, remote string) (int, error) {
+ 		var err error
+ 		fd, err = unix.Socket(unix.AF_INET, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.IPPROTO_RAW)
+ 		if err != nil {
++			rawSenderSocketFailureDiagnostic.Do(func() {
++				errors.LogWarning(context.Background(), "TCP-Spoofing diagnostic: raw sender socket acquisition failed")
++			})
+ 			return -1, errors.New("TCP-Spoofing needs root (raw socket)").Base(err)
+ 		}
+ 		f = os.NewFile(uintptr(fd), "tcpspoofing")
+ 	}
+ 	rc, err := f.SyscallConn()
+ 	if err != nil {
++		rawSenderSetupFailureDiagnostic.Do(func() {
++			errors.LogWarning(context.Background(), "TCP-Spoofing diagnostic: raw sender socket setup failed")
++		})
+ 		if senderFile == nil {
+ 			_ = f.Close()
+ 		}
+@@ -200,6 +242,9 @@ func sender(controllers []Controller, remote string) (int, error) {
+ 	}
+ 	for _, c := range controllers {
+ 		if err := c("tcp4", remote, rc); err != nil {
++			rawSenderSetupFailureDiagnostic.Do(func() {
++				errors.LogWarning(context.Background(), "TCP-Spoofing diagnostic: raw sender socket setup failed")
++			})
+ 			if senderFile == nil {
+ 				_ = f.Close()
+ 			}
+@@ -207,6 +252,9 @@ func sender(controllers []Controller, remote string) (int, error) {
+ 		}
+ 	}
+ 	senderFd, senderFile, senderReady = fd, f, true
++	rawSenderReadyDiagnostic.Do(func() {
++		errors.LogInfo(context.Background(), "TCP-Spoofing diagnostic: raw sender socket ready")
++	})
+ 	return fd, nil
+ }
+ 
+@@ -263,10 +311,16 @@ func Inject(ctx context.Context, conn net.Conn, opt *Option, controllers []Contr
+ 	la, ok1 := conn.LocalAddr().(*gonet.TCPAddr)
+ 	ra, ok2 := conn.RemoteAddr().(*gonet.TCPAddr)
+ 	if !ok1 || !ok2 {
++		nonTCPAddressDiagnostic.Do(func() {
++			errors.LogWarning(ctx, "TCP-Spoofing diagnostic: TCP socket address unavailable; SYN-ACK lookup skipped")
++		})
+ 		return nil
+ 	}
+ 	src, dst := la.IP.To4(), ra.IP.To4()
+ 	if src == nil || dst == nil {
++		ipv6Diagnostic.Do(func() {
++			errors.LogWarning(ctx, "TCP-Spoofing diagnostic: IPv6 connection; no raw SYN-ACK lookup or fake packet send attempted")
++		})
+ 		errors.LogWarning(ctx, "TCP-Spoofing: IPv6 is not supported, the connection is sent as it is")
+ 		return nil
+ 	}
+@@ -275,9 +329,14 @@ func Inject(ctx context.Context, conn net.Conn, opt *Option, controllers []Contr
+ 	k.rport, k.lport = uint16(ra.Port), uint16(la.Port)
+ 	sa, ok := lookup(k)
+ 	if !ok {
+-		errors.LogWarning(ctx, "TCP-Spoofing: the SYN-ACK of ", ra.String(), " was not seen, the connection is sent as it is")
++		synAckMissingDiagnostic.Do(func() {
++			errors.LogWarning(ctx, "TCP-Spoofing diagnostic: matching SYN-ACK not observed before timeout; fake packet send skipped")
++		})
+ 		return nil
+ 	}
++	synAckObservedDiagnostic.Do(func() {
++		errors.LogInfo(ctx, "TCP-Spoofing diagnostic: matching SYN-ACK observed")
++	})
+ 	fd, err := sender(controllers, ra.String())
+ 	if err != nil {
+ 		return err
+@@ -289,8 +348,14 @@ func Inject(ctx context.Context, conn net.Conn, opt *Option, controllers []Contr
+ 	var to unix.SockaddrInet4
+ 	copy(to.Addr[:], dst)
+ 	if err := unix.Sendto(fd, pkt, 0, &to); err != nil {
++		fakePacketSendFailureDiagnostic.Do(func() {
++			errors.LogWarning(ctx, "TCP-Spoofing diagnostic: fake packet send failed")
++		})
+ 		return errors.New("TCP-Spoofing: failed to send the fake ClientHello").Base(err)
+ 	}
++	fakePacketSentDiagnostic.Do(func() {
++		errors.LogInfo(ctx, "TCP-Spoofing diagnostic: fake packet send succeeded")
++	})
+ 	// let the fake pass the DPI path (and the server's answer come back) before real data
+ 	time.Sleep(settle(conn))
+ 	return nil
