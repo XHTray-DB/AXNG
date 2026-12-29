@@ -25,6 +25,7 @@ import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.mobile.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.mobile.server.CipherSuitesField
+import com.v2ray.ang.ui.mobile.server.CdnScannerSupport
 import com.v2ray.ang.ui.mobile.server.DialModeQuickSettingsPresets
 import com.v2ray.ang.ui.mobile.server.FinalMaskField
 import com.v2ray.ang.ui.mobile.server.QuickDialModeField
@@ -33,8 +34,9 @@ import com.v2ray.ang.util.JsonUtil
 @Composable
 fun MainQuickSettingsDialog(
     profile: ProfileItem,
+    initialCustomRawConfig: String? = null,
     onDismiss: () -> Unit,
-    onSave: (ProfileItem) -> Unit,
+    onSave: (ProfileItem, String?) -> Unit,
 ) {
     var dialMode by remember(profile) { mutableStateOf(profile.dialMode.orEmpty()) }
     var dialModeCategory by remember(profile) {
@@ -59,6 +61,21 @@ fun MainQuickSettingsDialog(
     }
     var finalMask by remember(profile) { mutableStateOf(profile.finalMask.orEmpty()) }
     var cipherSuites by remember(profile) { mutableStateOf(profile.cipherSuites.orEmpty()) }
+    var profileAddress by remember(profile) { mutableStateOf(profile.server.orEmpty()) }
+    var customRawConfig by remember(profile, initialCustomRawConfig) {
+        mutableStateOf(initialCustomRawConfig)
+    }
+    val customTarget = remember(profile, initialCustomRawConfig) {
+        if (profile.configType == EConfigType.CUSTOM) {
+            initialCustomRawConfig?.let(CdnScannerSupport::inspectCustomConfig)
+        } else {
+            null
+        }
+    }
+    val canResolveTcpAddress = profile.configType != EConfigType.CUSTOM ||
+        customTarget is CdnScannerSupport.CustomTargetResult.Supported
+    val tcpProbePort = (customTarget as? CdnScannerSupport.CustomTargetResult.Supported)
+        ?.target?.port ?: profile.serverPort?.toIntOrNull()?.takeIf { it in 1..65_535 } ?: 443
     var invalidFinalMask by remember(profile) { mutableStateOf(false) }
     val scrollState = rememberScrollState()
 
@@ -86,7 +103,24 @@ fun MainQuickSettingsDialog(
                         dialMode = updated
                         DialModeQuickSettingsPresets.categoryFor(updated)?.let { dialModeCategory = it }
                     },
+                    tcpProbePort = tcpProbePort,
+                    canResolveTcpAddress = canResolveTcpAddress,
+                    onTcpAddressResolved = { address ->
+                        profileAddress = address
+                        if (profile.configType == EConfigType.CUSTOM) {
+                            customRawConfig?.let { raw ->
+                                CdnScannerSupport.replacePrimaryAddress(raw, address)
+                                    ?.let { customRawConfig = it }
+                            }
+                        }
+                    },
                 )
+                if (dialModeCategory == DialModeQuickSettingsPresets.TCP_SPOOFING) {
+                    Text(
+                        text = "Profile address: ${profileAddress.ifBlank { "not set" }}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 SettingsSwitchItem(
                     title = stringResource(R.string.server_lab_mux_enabled),
                     summary = stringResource(R.string.server_lab_summary_mux_enabled),
@@ -115,6 +149,7 @@ fun MainQuickSettingsDialog(
                 } else {
                     onSave(
                         profile.copy(
+                            server = profileAddress.takeIf(String::isNotBlank) ?: profile.server,
                             muxEnabled = if (muxControlEnabled && !isXhttp && !isXdrive) {
                                 muxEnabled
                             } else {
@@ -123,7 +158,8 @@ fun MainQuickSettingsDialog(
                             dialMode = dialMode.takeIf(String::isNotBlank),
                             finalMask = finalMask.takeIf(String::isNotBlank),
                             cipherSuites = cipherSuites.takeIf(String::isNotBlank),
-                        )
+                        ),
+                        customRawConfig.takeIf { it != initialCustomRawConfig },
                     )
                 }
             }) {

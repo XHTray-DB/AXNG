@@ -336,9 +336,10 @@ fun MainScreen(
     quickSettingsTarget?.let { (guid, profile) ->
         MainQuickSettingsDialog(
             profile = profile,
+            initialCustomRawConfig = remember(guid) { MmkvManager.decodeServerRaw(guid) },
             onDismiss = { quickSettingsTarget = null },
-            onSave = { updated ->
-                mainViewModel.saveQuickServerSettings(guid, updated) {
+            onSave = { updated, updatedCustomRawConfig ->
+                mainViewModel.saveQuickServerSettings(guid, updated, updatedCustomRawConfig) {
                     val state = mainViewModel.uiState.value
                     if (state.isRunning && state.selectedGuid == guid) {
                         onAction(MainAction.RestartService)

@@ -982,7 +982,12 @@ class MainViewModel(
         }
     }
 
-    fun saveQuickServerSettings(guid: String, profile: ProfileItem, onSaved: () -> Unit = {}) {
+    fun saveQuickServerSettings(
+        guid: String,
+        profile: ProfileItem,
+        customRawConfig: String? = null,
+        onSaved: () -> Unit = {},
+    ) {
         if (!profile.finalMask.isNullOrBlank() && JsonUtil.parseString(profile.finalMask) == null) {
             toast(R.string.main_invalid_final_mask)
             return
@@ -992,6 +997,7 @@ class MainViewModel(
             try {
                 withContext(ioDispatcher) {
                     MmkvManager.encodeServerConfig(guid, profile)
+                    customRawConfig?.let { MmkvManager.encodeServerRaw(guid, it) }
                     cacheMutex.withLock { groupDataCache.remove(groupId) }
                     updateGroupUi(groupId, loadGroup(groupId, forceRefresh = true))
                 }

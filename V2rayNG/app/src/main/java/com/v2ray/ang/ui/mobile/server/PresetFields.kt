@@ -1,7 +1,10 @@
 package com.v2ray.ang.ui.mobile.server
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +59,9 @@ internal fun QuickDialModeField(
     category: String?,
     onCategoryChange: (String?) -> Unit,
     onValueChange: (String) -> Unit,
+    tcpProbePort: Int = 443,
+    canResolveTcpAddress: Boolean = true,
+    onTcpAddressResolved: (String) -> Unit = {},
 ) {
     val initialDecoy = DialModeQuickSettingsPresets.decoyParts(value)
         ?: DecoyDialModeParts(strict = false, method = "", drop = "auto", target = "chatgpt.com")
@@ -81,6 +87,47 @@ internal fun QuickDialModeField(
 
     var tcpDomain by remember(profile, category) {
         mutableStateOf(DialModeQuickSettingsPresets.tcpDomainOption(value))
+    }
+    var tcpProbeResults by remember(profile, category) {
+        mutableStateOf(emptyList<TcpSpoofingProbeResult>())
+    }
+    var tcpProbeStatus by remember(profile, category) { mutableStateOf("") }
+    var isResolvingTcp by remember(profile, category) { mutableStateOf(false) }
+
+    LaunchedEffect(profile, category, tcpDomain, tcpProbePort, canResolveTcpAddress) {
+        if (category != DialModeQuickSettingsPresets.TCP_SPOOFING) return@LaunchedEffect
+        if (!canResolveTcpAddress) {
+            tcpProbeResults = emptyList()
+            tcpProbeStatus = "This Custom JSON endpoint is not supported for automatic address updates."
+            return@LaunchedEffect
+        }
+        val domains = DialModeQuickSettingsPresets.tcpDomainsForOption(tcpDomain)
+        if (domains.isEmpty()) {
+            tcpProbeResults = emptyList()
+            tcpProbeStatus = "Choose a TCP-Spoofing hostname to resolve and test."
+            return@LaunchedEffect
+        }
+
+        isResolvingTcp = true
+        tcpProbeResults = emptyList()
+        tcpProbeStatus = "Resolving DNS and testing TCP/TLS latency on port $tcpProbePort…"
+        try {
+            val results = TcpSpoofingDomainProbe.resolveAndProbe(domains, tcpProbePort)
+            tcpProbeResults = results
+            val fastest = TcpSpoofingDomainProbe.fastest(results)
+            if (fastest?.ip != null) {
+                onTcpAddressResolved(fastest.ip)
+                tcpProbeStatus = "Fastest IP ${fastest.ip} (${fastest.latencyMillis} ms) will be saved as the profile address."
+            } else {
+                tcpProbeStatus = "No IPv4 IP completed a TCP/TLS probe; the profile address was left unchanged."
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            tcpProbeStatus = "DNS or TCP/TLS testing failed; the profile address was left unchanged."
+        } finally {
+            isResolvingTcp = false
+        }
     }
 
     fun emitTtl() {
@@ -187,15 +234,33 @@ internal fun QuickDialModeField(
 
             DialModeQuickSettingsPresets.TCP_SPOOFING -> {
                 FormDropdownField(
-                    label = "TCP-Spoofing domain",
+                    label = "TCP-Spoofing hostname",
                     value = tcpDomain,
                     options = DialModeQuickSettingsPresets.tcpDomainOptions,
                     onValueChange = { selected ->
                         tcpDomain = selected
                         onValueChange(DialModeQuickSettingsPresets.tcpValue(selected))
                     },
-                    supportingText = "Requires raw socket/root mode; Linux/Android and IPv4 only",
+                    supportingText = "Shows all IPs; the fastest IPv4 is saved because TCP-Spoofing requires IPv4. Hostname stays in DialMode.",
                 )
+                Text(
+                    text = if (isResolvingTcp) {
+                        "Resolving DNS and testing TCP/TLS latency…"
+                    } else {
+                        tcpProbeStatus
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                tcpProbeResults.forEach { result ->
+                    val address = result.ip ?: "No DNS address"
+                    val latency = result.latencyMillis?.let { "$it ms" }
+                        ?: if (result.ip == null) "no IPs" else "unreachable"
+                    val family = result.ip?.let { if (':' in it) "IPv6 (not eligible)" else "IPv4" }
+                    Text(
+                        text = "${result.domain} · $address${family?.let { " · $it" }.orEmpty()} · $latency",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
 
             DialModeQuickSettingsPresets.TTL_AUTO -> {

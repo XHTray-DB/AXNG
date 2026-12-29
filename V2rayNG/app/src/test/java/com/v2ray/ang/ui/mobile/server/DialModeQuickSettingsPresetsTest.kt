@@ -84,23 +84,34 @@ class DialModeQuickSettingsPresetsTest {
     }
 
     @Test
-    fun tcpSpoofingUsesTheFourDomainsAndCanRandomizeAcrossAllFourAlternatives() {
+    fun tcpSpoofingUsesTheFiveSelectedDomainsInOrderAndCanRandomizeAcrossAllFive() {
         assertEquals(
-            setOf(
-                "TCP-Spoofing.chatgpt.com",
-                "TCP-Spoofing.grok.com",
-                "TCP-Spoofing.hcapcha.com",
-                "TCP-Spoofing.linkedin.com",
+            listOf(
+                "auth.vercel.com",
+                "static.cloudflareinsights.com",
+                "security.vercel.com",
+                "newassets.hcaptcha.com",
+                "hcaptcha.com",
             ),
-            DialModeQuickSettingsPresets.tcpSpoofing.map { it.value }.toSet(),
+            DialModeQuickSettingsPresets.tcpDomains,
+        )
+        assertEquals(
+            DialModeQuickSettingsPresets.tcpDomains.map { "TCP-Spoofing.$it" },
+            DialModeQuickSettingsPresets.tcpSpoofing.map { it.value },
         )
         val option = DialModeQuickSettingsPresets.tcpDomainOptions.last()
         assertEquals(
-            "TCP-Spoofing.chatgpt.com||TCP-Spoofing.grok.com||TCP-Spoofing.hcapcha.com||TCP-Spoofing.linkedin.com",
+            "TCP-Spoofing.auth.vercel.com||TCP-Spoofing.static.cloudflareinsights.com||" +
+                "TCP-Spoofing.security.vercel.com||TCP-Spoofing.newassets.hcaptcha.com||TCP-Spoofing.hcaptcha.com",
             DialModeQuickSettingsPresets.tcpValue(option),
         )
+        assertEquals(DialModeQuickSettingsPresets.tcpDomains, DialModeQuickSettingsPresets.tcpDomainsForOption(option))
+        assertEquals(listOf("auth.vercel.com"), DialModeQuickSettingsPresets.tcpDomainsForOption("auth.vercel.com"))
         assertEquals(option, DialModeQuickSettingsPresets.tcpDomainOption(DialModeQuickSettingsPresets.tcpValue(option)))
-        assertFalse(DialModeQuickSettingsPresets.all.any { "auth.vercel.com" in it.value })
+        assertEquals(
+            listOf("chatgpt.com", "grok.com", "hcapcha.com", "linkedin.com"),
+            DialModeQuickSettingsPresets.domains,
+        )
     }
 
     @Test

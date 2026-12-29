@@ -27,12 +27,19 @@ internal object DialModeQuickSettingsPresets {
 
     private const val ALL_DOMAINS_OPTION = "All four domains (random per dial)"
     private const val ALL_DOMAINS_VALUE = "chatgpt.com|grok.com|hcapcha.com|linkedin.com"
+    private const val ALL_TCP_DOMAINS_OPTION = "All five domains (random alternative per dial)"
 
     val categories = listOf(SNI_SPOOFING, TCP_SPOOFING, TTL_AUTO, TLH)
     val domains = listOf("chatgpt.com", "grok.com", "hcapcha.com", "linkedin.com")
     val domainOptions = domains + ALL_DOMAINS_OPTION
-    private const val ALL_TCP_DOMAINS_OPTION = "All four domains (random alternative per dial)"
-    val tcpDomainOptions = domains + ALL_TCP_DOMAINS_OPTION
+    val tcpDomains = listOf(
+        "auth.vercel.com",
+        "static.cloudflareinsights.com",
+        "security.vercel.com",
+        "newassets.hcaptcha.com",
+        "hcaptcha.com",
+    )
+    val tcpDomainOptions = tcpDomains + ALL_TCP_DOMAINS_OPTION
     val methodOptions = listOf(
         "clienthello (default)" to "",
         "clienthello (explicit)" to "clienthello",
@@ -59,7 +66,7 @@ internal object DialModeQuickSettingsPresets {
         }
     }
 
-    val tcpSpoofing: List<DialModeQuickPreset> = domains.map { domain ->
+    val tcpSpoofing: List<DialModeQuickPreset> = tcpDomains.map { domain ->
         val value = "TCP-Spoofing.$domain"
         DialModeQuickPreset(value, value)
     }
@@ -100,16 +107,22 @@ internal object DialModeQuickSettingsPresets {
     }
 
     fun tcpValue(option: String): String = if (option == ALL_TCP_DOMAINS_OPTION) {
-        domains.joinToString("||") { "TCP-Spoofing.$it" }
+        tcpDomains.joinToString("||") { "TCP-Spoofing.$it" }
     } else {
         "TCP-Spoofing.$option"
     }
 
+    fun tcpDomainsForOption(option: String): List<String> = when {
+        option == ALL_TCP_DOMAINS_OPTION -> tcpDomains
+        option in tcpDomains -> listOf(option)
+        else -> emptyList()
+    }
+
     fun tcpDomainOption(value: String): String = when {
-        value.isBlank() -> domains.first()
-        value == domains.joinToString("||") { "TCP-Spoofing.$it" } -> ALL_TCP_DOMAINS_OPTION
-        value.startsWith("TCP-Spoofing.") -> value.removePrefix("TCP-Spoofing.").takeIf { it in domains } ?: domains.first()
-        else -> domains.first()
+        value.isBlank() -> tcpDomains.first()
+        value == tcpDomains.joinToString("||") { "TCP-Spoofing.$it" } -> ALL_TCP_DOMAINS_OPTION
+        value.startsWith("TCP-Spoofing.") -> value.removePrefix("TCP-Spoofing.").takeIf { it in tcpDomains } ?: tcpDomains.first()
+        else -> tcpDomains.first()
     }
 
     fun decoyParts(value: String): DecoyDialModeParts? {
