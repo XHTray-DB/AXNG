@@ -1236,12 +1236,26 @@ object CoreConfigManager {
     ): V2rayConfig.OutboundBean? {
         if (entry.profile.configType == EConfigType.CUSTOM_OUTBOUND) {
             val raw = MmkvManager.decodeServerRaw(entry.guid) ?: return null
-            val json = JsonUtil.parseString(raw)?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
-            legacyXrayOutboundSchemaError(JsonArray().apply { add(json) })?.let { throw IllegalArgumentException(it) }
-            return JsonUtil.fromJsonSafe(raw, V2rayConfig.OutboundBean::class.java)
-
+            return buildCustomOutboundFromJson(raw, entry.profile)
         }
         return CoreOutboundBuilder.convert(entry.profile)
+    }
+
+    /**
+     * Parse a raw Custom JSON outbound and overlay the profile-level DialMode when one is set.
+     * The parsed socket options are retained, and a blank profile value leaves raw JSON intact.
+     */
+    internal fun buildCustomOutboundFromJson(
+        raw: String,
+        profile: ProfileItem,
+    ): V2rayConfig.OutboundBean? {
+        val json = JsonUtil.parseString(raw)?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        legacyXrayOutboundSchemaError(JsonArray().apply { add(json) })?.let { throw IllegalArgumentException(it) }
+        val outbound = JsonUtil.fromJsonSafe(raw, V2rayConfig.OutboundBean::class.java) ?: return null
+        profile.dialMode?.trim()?.takeIf(String::isNotEmpty)?.let { dialMode ->
+            outbound.ensureSockopt().dialMode = dialMode
+        }
+        return outbound
     }
 
     //endregion

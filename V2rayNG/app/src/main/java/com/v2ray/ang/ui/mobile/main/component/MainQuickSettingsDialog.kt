@@ -25,8 +25,9 @@ import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.mobile.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.mobile.server.CipherSuitesField
-import com.v2ray.ang.ui.mobile.server.DialModeField
+import com.v2ray.ang.ui.mobile.server.DialModeQuickSettingsPresets
 import com.v2ray.ang.ui.mobile.server.FinalMaskField
+import com.v2ray.ang.ui.mobile.server.QuickDialModeField
 import com.v2ray.ang.util.JsonUtil
 
 @Composable
@@ -36,6 +37,9 @@ fun MainQuickSettingsDialog(
     onSave: (ProfileItem) -> Unit,
 ) {
     var dialMode by remember(profile) { mutableStateOf(profile.dialMode.orEmpty()) }
+    var dialModeCategory by remember(profile) {
+        mutableStateOf(DialModeQuickSettingsPresets.categoryFor(profile.dialMode.orEmpty()))
+    }
     val globalMuxEnabled = remember(profile) {
         MmkvManager.decodeSettingsBool(AppConfig.PREF_MUX_ENABLED, false)
     }
@@ -68,7 +72,15 @@ fun MainQuickSettingsDialog(
                     .heightIn(max = 480.dp)
                     .verticalScroll(scrollState),
             ) {
-                DialModeField(value = dialMode, onValueChange = { dialMode = it })
+                QuickDialModeField(
+                    value = dialMode,
+                    category = dialModeCategory,
+                    onCategoryChange = { dialModeCategory = it },
+                    onValueChange = { updated ->
+                        dialMode = updated
+                        DialModeQuickSettingsPresets.categoryFor(updated)?.let { dialModeCategory = it }
+                    },
+                )
                 SettingsSwitchItem(
                     title = stringResource(R.string.server_lab_mux_enabled),
                     summary = stringResource(R.string.server_lab_summary_mux_enabled),

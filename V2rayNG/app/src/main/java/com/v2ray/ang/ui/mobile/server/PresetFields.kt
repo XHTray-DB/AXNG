@@ -1,18 +1,13 @@
 package com.v2ray.ang.ui.mobile.server
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.v2ray.ang.R
 import com.v2ray.ang.ui.mobile.compose.FormDropdownField
 
 /** dialModes the core understands as written; picking one fills the field, which stays hand-editable. */
-private val DIAL_MODE_PRESETS = listOf(
-    "oob.0",
-    "oob.0,0",
-    "ttl.auto",
-    "Decoy222.auto.chatgpt.com",
-    "TCP-Spoofing.auth.vercel.com",
-)
+private val DIAL_MODE_PRESETS = DialModeQuickSettingsPresets.all.map { it.value }
 
 private val NOISE_ITEMS = List(24) { """{"rand":"1200-1230","delay":"10"}""" }.joinToString(",")
 
@@ -43,6 +38,38 @@ internal fun DialModeField(
             else -> value.ifBlank { "default" }
         }
     )
+}
+
+/** Category presets plus the original editable DialMode field for advanced/custom values. */
+@Composable
+internal fun QuickDialModeField(
+    value: String,
+    category: String?,
+    onCategoryChange: (String?) -> Unit,
+    onValueChange: (String) -> Unit,
+) {
+    Column {
+        FormDropdownField(
+            label = "DialMode category",
+            value = category.orEmpty(),
+            options = DialModeQuickSettingsPresets.categories,
+            onValueChange = onCategoryChange,
+            placeholder = "Choose a category",
+        )
+        category?.let { selectedCategory ->
+            val presets = DialModeQuickSettingsPresets.forCategory(selectedCategory)
+            FormDropdownField(
+                label = selectedCategory,
+                value = presets.firstOrNull { it.value == value }?.label.orEmpty(),
+                options = presets.map { it.label },
+                onValueChange = { selectedLabel ->
+                    presets.firstOrNull { it.label == selectedLabel }?.let { onValueChange(it.value) }
+                },
+                placeholder = "Choose a mode",
+            )
+        }
+        DialModeField(value = value, label = "DialMode (raw)", onValueChange = onValueChange)
+    }
 }
 
 /** finalMask raw JSON, or one of the presets by name. */
