@@ -16,7 +16,7 @@ class SpeedtestManagerTest {
                 val accepted = acceptExecutor.submit<Unit> { server.accept().close() }
                 val delay = SpeedtestManager.socketConnectTime("127.0.0.1", server.localPort, 1_000)
 
-                assertTrue("expected a visible successful TCP measurement, got $delay", delay > 0L)
+                assertTrue(delay > 0L, "expected a visible successful TCP measurement, got $delay")
                 accepted.get(1, TimeUnit.SECONDS)
             } finally {
                 acceptExecutor.shutdownNow()
