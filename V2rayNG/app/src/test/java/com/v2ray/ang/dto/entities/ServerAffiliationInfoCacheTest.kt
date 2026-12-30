@@ -1,6 +1,8 @@
 package com.v2ray.ang.dto.entities
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class ServerAffiliationInfoCacheTest {
@@ -63,5 +65,37 @@ class ServerAffiliationInfoCacheTest {
         assertEquals("203.0.113.9", merged.lastXrayExitIpv4)
         assertEquals("2001:db8::9", merged.lastXrayExitIpv6)
         assertEquals("US", merged.lastXrayExitCountry)
+    }
+
+    @Test
+    fun invalidnessAndSortingUseTheMostRecentTestType() {
+        val failedRealAfterSuccessfulTcp = ServerAffiliationInfo(
+            testDelayMillis = -1,
+            tcpTestDelayMillis = 42,
+            lastTestWasTcp = false,
+        )
+        val successfulTcpAfterFailedReal = ServerAffiliationInfo(
+            testDelayMillis = -1,
+            tcpTestDelayMillis = 17,
+            lastTestWasTcp = true,
+        )
+
+        assertTrue(failedRealAfterSuccessfulTcp.isInvalidByLastTest())
+        assertEquals(Long.MAX_VALUE, failedRealAfterSuccessfulTcp.testResultSortKey())
+        assertFalse(successfulTcpAfterFailedReal.isInvalidByLastTest())
+        assertEquals(17L, successfulTcpAfterFailedReal.testResultSortKey())
+    }
+
+    @Test
+    fun missingOrFailedLatestResultsSortAfterSuccessfulResults() {
+        assertEquals(
+            Long.MAX_VALUE,
+            ServerAffiliationInfo(testDelayMillis = 0, tcpTestDelayMillis = 0).testResultSortKey(),
+        )
+        assertEquals(
+            Long.MAX_VALUE,
+            ServerAffiliationInfo(testDelayMillis = 0, tcpTestDelayMillis = -1, lastTestWasTcp = true)
+                .testResultSortKey(),
+        )
     }
 }

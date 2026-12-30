@@ -25,6 +25,7 @@ import com.v2ray.ang.dto.entities.ServerAffiliationInfo
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.WebDavConfig
+import com.v2ray.ang.dto.entities.isInvalidByLastTest
 import com.v2ray.ang.dto.entities.mergeXrayConnectionInfo
 import com.v2ray.ang.dto.entities.selectXrayServerGuid
 import com.v2ray.ang.enums.BalancerStrategyType
@@ -576,23 +577,24 @@ object MmkvManager {
             } else {
                 aff.testDelayMillis = testResult
             }
+            aff.lastTestWasTcp = onlyTcp
             serverAffStorage.encode(guid, JsonUtil.toJson(aff))
         }
     }
 
-    /** Clears only the requested kind of test result for the given server GUIDs. */
+    /** Clears the requested test result and marks that test method as the latest for the given servers. */
     fun clearAllTestDelayResults(keys: List<String>?, onlyTcp: Boolean = false) {
         withServerAffiliationLock {
             keys?.forEach { key ->
                 if (decodeServerConfig(key) == null) return@forEach
-                decodeServerAffiliationInfo(key)?.let { aff ->
-                    if (onlyTcp) {
-                        aff.tcpTestDelayMillis = 0
-                    } else {
-                        aff.testDelayMillis = 0
-                    }
-                    serverAffStorage.encode(key, JsonUtil.toJson(aff))
+                val aff = decodeServerAffiliationInfo(key) ?: return@forEach
+                if (onlyTcp) {
+                    aff.tcpTestDelayMillis = 0
+                } else {
+                    aff.testDelayMillis = 0
                 }
+                aff.lastTestWasTcp = onlyTcp
+                serverAffStorage.encode(key, JsonUtil.toJson(aff))
             }
         }
     }
@@ -625,7 +627,7 @@ object MmkvManager {
         var count = 0
         if (guid.isNotEmpty()) {
             decodeServerAffiliationInfo(guid)?.let { aff ->
-                if (aff.testDelayMillis < 0L) {
+                if (aff.isInvalidByLastTest()) {
                     removeServer(guid)
                     count++
                 }
@@ -633,7 +635,7 @@ object MmkvManager {
         } else {
             serverAffStorage.allKeys()?.forEach { key ->
                 decodeServerAffiliationInfo(key)?.let { aff ->
-                    if (aff.testDelayMillis < 0L) {
+                    if (aff.isInvalidByLastTest()) {
                         removeServer(key)
                         count++
                     }

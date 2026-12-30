@@ -5,11 +5,21 @@ import com.v2ray.ang.util.Utils
 data class ServerAffiliationInfo(
     var testDelayMillis: Long = 0L,
     var tcpTestDelayMillis: Long = 0L,
+    var lastTestWasTcp: Boolean = false,
     var lastXrayPingMillis: Long? = null,
     var lastXrayExitIpv4: String? = null,
     var lastXrayExitIpv6: String? = null,
     var lastXrayExitCountry: String? = null,
 )
+
+internal fun ServerAffiliationInfo.lastTestDelayMillis(): Long =
+    if (lastTestWasTcp) tcpTestDelayMillis else testDelayMillis
+
+internal fun ServerAffiliationInfo.isInvalidByLastTest(): Boolean =
+    lastTestDelayMillis() < 0L
+
+internal fun ServerAffiliationInfo.testResultSortKey(): Long =
+    lastTestDelayMillis().takeIf { it > 0L } ?: Long.MAX_VALUE
 
 internal fun mergeXrayConnectionInfo(
     current: ServerAffiliationInfo,

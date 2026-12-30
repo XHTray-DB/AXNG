@@ -11,6 +11,8 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
+import com.v2ray.ang.dto.entities.isInvalidByLastTest
+import com.v2ray.ang.dto.entities.testResultSortKey
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.fmt.CustomFmt
@@ -588,7 +590,7 @@ object AngConfigManager {
         val serverList = MmkvManager.decodeServerList(subId)
         val invalidServers = serverList.filter {
             val aff = MmkvManager.decodeServerAffiliationInfo(it)
-            aff != null && aff.testDelayMillis < 0L
+            aff?.isInvalidByLastTest() == true
         }
         MmkvManager.removeServers(invalidServers, subId)
     }
@@ -604,9 +606,9 @@ object AngConfigManager {
 
         val sorted = serverList
             .map { guid ->
-                val delay =
-                    MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
-                guid to if (delay <= 0L) Long.MAX_VALUE else delay
+                val sortKey = MmkvManager.decodeServerAffiliationInfo(guid)?.testResultSortKey()
+                    ?: Long.MAX_VALUE
+                guid to sortKey
             }
             .sortedBy { it.second }
             .map { it.first }
