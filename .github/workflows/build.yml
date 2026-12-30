@@ -64,7 +64,7 @@ jobs:
               [[ "$SOURCE_COMMIT" == "7297a882015b3e3cb90b3d9b15ef1d11cf9793d6" ]] || { echo 'Release source is pinned to the reviewed AXNG v2.6.0 source commit'; exit 1; }
               ;;
             v2.6.5)
-              [[ "$SOURCE_COMMIT" == "076e3f305c2298b960492ba05890454f5662c8cb" ]] || { echo 'Release source is pinned to the exact AXNG v2.6.5 source commit'; exit 1; }
+              [[ "$SOURCE_COMMIT" == "fab6bdd8d22677934fef476c70574dc895bdc4b1" ]] || { echo 'Release source is pinned to the exact AXNG v2.6.5 source commit'; exit 1; }
               ;;
             *) echo 'Release tag must be v2.5.3, v2.6.0, or v2.6.5'; exit 1 ;;
           esac
@@ -85,7 +85,7 @@ jobs:
           elif [[ "$RELEASE_TAG" == "v2.6.4" ]]; then
             [[ "$SOURCE_COMMIT" == "d5b020cee1d2b9b03df3138d310c48e9d952a3ab" ]] || { echo 'Build-only signing is pinned to the exact v2.6.4 test source commit'; exit 1; }
           elif [[ "$RELEASE_TAG" == "v2.6.5" ]]; then
-            [[ "$SOURCE_COMMIT" == "076e3f305c2298b960492ba05890454f5662c8cb" ]] || { echo 'Build-only signing is pinned to the exact v2.6.5 source commit'; exit 1; }
+            [[ "$SOURCE_COMMIT" == "fab6bdd8d22677934fef476c70574dc895bdc4b1" ]] || { echo 'Build-only signing is pinned to the exact v2.6.5 source commit'; exit 1; }
           else
             echo 'Build-only signing is limited to v2.5.3, v2.6.0 and the exact v2.5.4/v2.6.1/v2.6.2/v2.6.3/v2.6.4/v2.6.5 test builds'
             exit 1
@@ -531,7 +531,7 @@ jobs:
         done
 
     - name: Verify v2.6.5 APK names and version
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag == 'v2.6.5' && inputs.source_commit == '076e3f305c2298b960492ba05890454f5662c8cb' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag == 'v2.6.5' && inputs.source_commit == 'fab6bdd8d22677934fef476c70574dc895bdc4b1' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' }}
       run: |
         set -euo pipefail
         APK_DIR="$GITHUB_WORKSPACE/V2rayNG/app/build/outputs/apk"
