@@ -566,11 +566,7 @@ private fun ServerListItem(
                         )
                     }
                     IconButton(onClick = { actions.testPing(row.guid, true) }, Modifier.size(36.dp)) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_forward_24dp),
-                            stringResource(R.string.title_ping_all_server),
-                            Modifier.size(22.dp),
-                        )
+                        Text("⚡️", style = MaterialTheme.typography.titleMedium)
                     }
                     IconButton(onClick = { actions.quickSettings(row.guid, row.profile) }, Modifier.size(36.dp)) {
                         Icon(

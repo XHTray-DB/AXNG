@@ -8,5 +8,5 @@ data class TestServiceMessage(
     val serverGuids: List<String> = emptyList(),
     val onlyTcp: Boolean = false
 ) : Serializable {
-    fun shouldRunAutomaticMaintenance(): Boolean = serverGuids.isEmpty() && !onlyTcp
+    fun shouldRunAutomaticMaintenance(): Boolean = serverGuids.isEmpty()
 }

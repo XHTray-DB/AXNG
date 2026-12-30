@@ -3,6 +3,7 @@ package com.v2ray.ang.ui.mobile.main.component
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,6 +118,9 @@ fun GroupTabBar(
                                     group = group,
                                     selected = index == selectedIndex,
                                     serverFlow = serverFlow,
+                                    showRecommendConfig = group.id.isNotBlank() &&
+                                        MmkvManager.decodeSubscription(group.id)?.url?.isNotBlank() == true,
+                                    onRecommendConfig = { mainViewModel.recommendConfig(group.id) },
                                     onClick = { onTabClick(index) }
                                 )
                             }
@@ -250,6 +254,8 @@ private fun GroupTabItem(
     group: GroupMapItem,
     selected: Boolean,
     serverFlow: StateFlow<List<ServersCache>>,
+    showRecommendConfig: Boolean,
+    onRecommendConfig: () -> Unit,
     onClick: () -> Unit
 ) {
     val servers by serverFlow.collectAsStateWithLifecycle()
@@ -274,38 +280,61 @@ private fun GroupTabItem(
     Row(
         modifier = Modifier
             .bringIntoViewRequester(bringIntoView)
-            .onSizeChanged { size = it }
-            .clip(CircleShape)
-            .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.Center,
+            .onSizeChanged { size = it },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = group.remarks,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium,
-            color = if (selected) colors.primary else colors.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (count > 0) {
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
+                .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = group.remarks,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = if (selected) colors.primary else colors.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (count > 0) {
+                Spacer(Modifier.width(3.dp))
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.55f))
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                        color = if (selected) colors.onPrimary else colors.surface,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        if (showRecommendConfig) {
             Spacer(Modifier.width(3.dp))
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                     .clip(CircleShape)
-                    .background(if (selected) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.55f))
-                    .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center
+                    .background(if (selected) colors.primary.copy(alpha = 0.18f) else colors.surfaceContainerHigh)
+                    .clickable(role = Role.Button, onClick = onRecommendConfig)
+                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = count.toString(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                    color = if (selected) colors.onPrimary else colors.surface,
-                    maxLines = 1
+                    text = "RC",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                    color = colors.primary,
+                    maxLines = 1,
                 )
             }
         }

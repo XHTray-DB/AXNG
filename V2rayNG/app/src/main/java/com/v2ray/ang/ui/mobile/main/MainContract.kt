@@ -102,8 +102,18 @@ sealed class MainServiceEvent {
 }
 
 /** Main-thread request ownership; a late reply must not complete a newer test. */
+internal enum class MainBulkTestPurpose { STANDARD, RECOMMEND_TCP, RECOMMEND_REAL }
+
 internal class MainTestRequests {
-    data class Bulk(val id: String, val groupId: String, val onlyTcp: Boolean)
+    data class Bulk(
+        val id: String,
+        val groupId: String,
+        val onlyTcp: Boolean,
+        val targetGuids: List<String>,
+        val snapshotGuids: List<String>,
+        val purpose: MainBulkTestPurpose,
+        val resultMillisByGuid: MutableMap<String, Long> = linkedMapOf(),
+    )
 
     private var current: String? = null
     private var currentServerGuid: String? = null
@@ -132,8 +142,20 @@ internal class MainTestRequests {
         currentServerGuid = null
     }
 
-    fun beginBulk(groupId: String, onlyTcp: Boolean = false): Bulk =
-        Bulk(UUID.randomUUID().toString(), groupId, onlyTcp).also { bulk = it }
+    fun beginBulk(
+        groupId: String,
+        onlyTcp: Boolean = false,
+        targetGuids: List<String> = emptyList(),
+        purpose: MainBulkTestPurpose = MainBulkTestPurpose.STANDARD,
+        snapshotGuids: List<String> = targetGuids,
+    ): Bulk = Bulk(
+        id = UUID.randomUUID().toString(),
+        groupId = groupId,
+        onlyTcp = onlyTcp,
+        targetGuids = targetGuids.toList(),
+        snapshotGuids = snapshotGuids.toList(),
+        purpose = purpose,
+    ).also { bulk = it }
 
     fun completeBulk(id: String): Bulk? {
         val request = bulk?.takeIf { it.id == id } ?: return null
@@ -170,3 +192,20 @@ internal fun clearServerTestDelayForTarget(
 
 internal fun selectServerTestTargets(availableGuids: List<String>, selectedGuids: Set<String>): List<String> =
     availableGuids.filter { it in selectedGuids }
+
+internal fun sortServerGuidsByPing(
+    targetGuids: List<String>,
+    pingResults: Map<String, Long>,
+): List<String> = targetGuids.withIndex()
+    .sortedWith(
+        compareBy<IndexedValue<String>> { entry ->
+            pingResults[entry.value]?.takeIf { it >= 0L } ?: Long.MAX_VALUE
+        }.thenBy { it.index },
+    )
+    .map { it.value }
+
+internal fun fastestSuccessfulServerGuid(
+    targetGuids: List<String>,
+    realPingResults: Map<String, Long>,
+): String? = sortServerGuidsByPing(targetGuids, realPingResults)
+    .firstOrNull { guid -> realPingResults[guid]?.let { it >= 0L } == true }

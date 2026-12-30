@@ -8,14 +8,17 @@ import android.content.IntentFilter
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.firevpn.FireVpnVpnService
+import com.v2ray.ang.firevpn.fireVpnConnectionAllowed
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.ui.mobile.main.component.MainConnectionEngine
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineFromPreference
@@ -106,6 +109,12 @@ class QSTileService : TileService() {
     }
 
     private fun sendFireVpnAction(action: String) {
+        if (action == FireVpnVpnService.ACTION_CONNECT &&
+            !fireVpnConnectionAllowed(SettingsManager.isVpnMode())
+        ) {
+            Toast.makeText(this, R.string.firevpn_requires_vpn_mode, Toast.LENGTH_SHORT).show()
+            return
+        }
         runCatching {
             ContextCompat.startForegroundService(
                 this,

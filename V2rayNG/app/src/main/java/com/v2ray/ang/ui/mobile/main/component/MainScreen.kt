@@ -53,7 +53,6 @@ import com.v2ray.ang.firevpn.FireVpnHomeStatus
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.firevpn.isValidFireVpnDashboardAddress
 import com.v2ray.ang.handler.MmkvManager
-import com.v2ray.ang.root.RootManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
 import com.v2ray.ang.ui.mobile.compose.QRCodeDialog
@@ -84,7 +83,7 @@ fun MainScreen(
     val isRunning = uiState.isRunning
     val speed by mainViewModel.speed.collectAsStateWithLifecycle()
     var mode by MmkvManager.rememberMmkvString(AppConfig.PREF_MODE, AppConfig.VPN)
-    var allowLanSharing by MmkvManager.rememberMmkvBool(AppConfig.PREF_ROOT_LAN_SHARING, false)
+    var allowLanSharing by MmkvManager.rememberMmkvBool(AppConfig.PREF_PROXY_SHARING, false)
     val modeValues = stringArrayResource(R.array.mode_value)
     var tab by rememberSaveable { mutableIntStateOf(MAIN_TAB_HOME) }
     var fireVpnState by remember(context) {
@@ -534,6 +533,9 @@ fun MainScreen(
                             }
                         },
                         onToggleMode = {
+                            if (mode == AppConfig.VPN && fireVpnState != FireVpnVpnService.STATE_STOPPED) {
+                                onFireVpnDisconnect()
+                            }
                             mode = if (mode == AppConfig.VPN) {
                                 modeValues.getOrNull(1) ?: "Proxy only"
                             } else {
@@ -541,23 +543,7 @@ fun MainScreen(
                             }
                         },
                         onToggleLanSharing = {
-                            if (allowLanSharing) {
-                                allowLanSharing = false
-                            } else if (RootManager.cachedRoot()) {
-                                allowLanSharing = true
-                            } else {
-                                scope.launch {
-                                    if (RootManager.refresh()) {
-                                        allowLanSharing = true
-                                    } else {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.main_home_root_required),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                }
-                            }
+                            allowLanSharing = !allowLanSharing
                         },
                         onTest = {
                             when {

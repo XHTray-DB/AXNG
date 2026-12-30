@@ -18,6 +18,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.core.VpnEngineLock
+import com.v2ray.ang.firevpn.fireVpnConnectionAllowed
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.mobile.main.MainActivity
@@ -56,6 +57,21 @@ class FireVpnVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latestStartId = startId
         startInForeground()
+        if (intent?.action == ACTION_CONNECT && !fireVpnConnectionAllowed(SettingsManager.isVpnMode())) {
+            val message = getString(R.string.firevpn_requires_vpn_mode)
+            serviceScope.launch {
+                operationLock.withLock {
+                    val cleanupError = runCatching { stopCompletely() }.exceptionOrNull()
+                    if (cleanupError != null) {
+                        Log.e(TAG, "FireVPN could not stop after a Proxy-only connect request", cleanupError)
+                    }
+                    sendState(STATE_ERROR, error = cleanupError?.let {
+                        "$message (${it.message ?: it.javaClass.simpleName})"
+                    } ?: message)
+                }
+            }
+            return START_NOT_STICKY
+        }
         when {
             fireVpnActionStopsService(intent?.action) -> serviceScope.launch {
                 sendState(STATE_STOPPING)
@@ -407,7 +423,7 @@ class FireVpnVpnService : VpnService() {
             STATE_STOPPING -> "Stopping FireVPN"
             STATE_CONNECTED -> "VPN connected"
             STATE_READY -> "Dashboard ready"
-            STATE_ERROR -> "Connection error"
+            STATE_ERROR -> error.ifBlank { "Connection error" }
             else -> "Stopped"
         }
         val notificationManager = getSystemService(NotificationManager::class.java)

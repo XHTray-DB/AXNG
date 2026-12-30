@@ -35,13 +35,16 @@ import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SubscriptionUpdater
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.ui.mobile.main.MainAction
+import com.v2ray.ang.ui.mobile.main.MainBulkTestPurpose
 import com.v2ray.ang.ui.mobile.main.MainServiceEvent
 import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.ui.mobile.main.MainTestRequests
 import com.v2ray.ang.ui.mobile.main.MainUiState
 import com.v2ray.ang.ui.mobile.main.ServerTestDelays
 import com.v2ray.ang.ui.mobile.main.clearServerTestDelayForTarget
+import com.v2ray.ang.ui.mobile.main.fastestSuccessfulServerGuid
 import com.v2ray.ang.ui.mobile.main.selectServerTestTargets
+import com.v2ray.ang.ui.mobile.main.sortServerGuidsByPing
 import com.v2ray.ang.ui.mobile.main.updateServerTestDelays
 import com.v2ray.ang.ui.mobile.main.component.ServerGroupUiState
 import com.v2ray.ang.ui.mobile.main.component.ServerRowUiModel
@@ -253,6 +256,8 @@ class MainViewModel(
 
     private val testRequests = MainTestRequests()
     private var bulkTestJob: Job? = null
+    private var recommendationLoadJob: Job? = null
+    private var recommendationLoadGeneration = 0
 
     private val initialPageReady = CompletableDeferred<Unit>()
 
@@ -361,6 +366,9 @@ class MainViewModel(
     }
 
     private fun queueTestResult(result: RealPingResult, request: MainTestRequests.Bulk) {
+        if (result.guid in request.targetGuids) {
+            request.resultMillisByGuid[result.guid] = result.delayMillis
+        }
         pendingTestResults[result.guid] = result.delayMillis
         if (testResultFlushJob?.isActive == true) return
 
@@ -1061,6 +1069,9 @@ class MainViewModel(
 
     // ---------- Testing ----------
     fun cancelAllPing() {
+        recommendationLoadGeneration += 1
+        recommendationLoadJob?.cancel()
+        recommendationLoadJob = null
         bulkTestJob?.cancel()
         bulkTestJob = null
         testRequests.cancelBulk()
@@ -1098,14 +1109,54 @@ class MainViewModel(
         startBulkPing(groupId, serverGuids, onlyTcp, useWholeGroup = false)
     }
 
+    fun recommendConfig(subscriptionId: String) {
+        if (subscriptionId.isBlank() || MmkvManager.decodeSubscription(subscriptionId)?.url?.isNotBlank() != true) {
+            return
+        }
+        cancelAllPing()
+        val generation = recommendationLoadGeneration
+        recommendationLoadJob = viewModelScope.launch(ioDispatcher) {
+            try {
+                val servers = loadGroup(subscriptionId, forceRefresh = true)
+                if (generation != recommendationLoadGeneration) return@launch
+                updateGroupUi(subscriptionId, servers)
+                val targetGuids = servers.map { it.guid }
+                if (targetGuids.isEmpty()) {
+                    recommendationLoadJob = null
+                    toastError(R.string.main_recommend_config_no_tcp)
+                    return@launch
+                }
+                recommendationLoadJob = null
+                startBulkPing(
+                    groupId = subscriptionId,
+                    serverGuids = targetGuids,
+                    onlyTcp = true,
+                    useWholeGroup = false,
+                    purpose = MainBulkTestPurpose.RECOMMEND_TCP,
+                    cancelPrevious = false,
+                    snapshotGuids = targetGuids,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Recommend Config could not load its subscription", error)
+                recommendationLoadJob = null
+                toastError(R.string.toast_failure)
+            }
+        }
+    }
+
     private fun startBulkPing(
         groupId: String,
         serverGuids: List<String>,
         onlyTcp: Boolean,
         useWholeGroup: Boolean,
+        purpose: MainBulkTestPurpose = MainBulkTestPurpose.STANDARD,
+        cancelPrevious: Boolean = true,
+        snapshotGuids: List<String> = serverGuids,
     ) {
         val resetGuids = serverGuids.toHashSet()
-        cancelAllPing()
+        if (cancelPrevious) cancelAllPing()
         mutableServerGroupState(groupId).update { current ->
             current.copy(
                 servers = current.servers.map { server ->
@@ -1130,7 +1181,13 @@ class MainViewModel(
                 }
             )
         }
-        val request = testRequests.beginBulk(groupId, onlyTcp)
+        val request = testRequests.beginBulk(
+            groupId = groupId,
+            onlyTcp = onlyTcp,
+            targetGuids = serverGuids,
+            purpose = purpose,
+            snapshotGuids = snapshotGuids,
+        )
         val message = TestServiceMessage(
             key = AppConfig.MSG_MEASURE_CONFIG_START,
             subscriptionId = groupId,
@@ -1178,13 +1235,87 @@ class MainViewModel(
     }
 
     private fun onTestsFinished(requestId: String, cancelled: Boolean = false) {
-        if (testRequests.completeBulk(requestId) == null) return
+        val request = testRequests.completeBulk(requestId) ?: return
         // The service may have saved results that the UI hasn't flushed yet.
         if (cancelled) cancelPendingTestResults()
+        if (!cancelled && request.purpose == MainBulkTestPurpose.RECOMMEND_TCP) {
+            val tcpResponders = request.targetGuids.filter { guid ->
+                request.resultMillisByGuid[guid]?.let { it >= 0L } == true
+            }
+            if (tcpResponders.isNotEmpty()) {
+                testResultFlushJob = null
+                startBulkPing(
+                    groupId = request.groupId,
+                    serverGuids = tcpResponders,
+                    onlyTcp = false,
+                    useWholeGroup = false,
+                    purpose = MainBulkTestPurpose.RECOMMEND_REAL,
+                    cancelPrevious = false,
+                    snapshotGuids = request.snapshotGuids,
+                )
+                return
+            }
+            toastError(R.string.main_recommend_config_no_tcp)
+        }
+        if (!cancelled && request.purpose == MainBulkTestPurpose.RECOMMEND_REAL) {
+            testResultFlushJob = null
+            resetTestStatus()
+            finishRecommendConfig(request)
+            return
+        }
         resetTestStatus()
         viewModelScope.launch(ioDispatcher) {
             cacheMutex.withLock { groupDataCache.clear() }
             reloadAllGroups(_uiState.value.groups.map { it.id })
+        }
+    }
+
+    private fun finishRecommendConfig(request: MainTestRequests.Bulk) {
+        val results = request.resultMillisByGuid.toMap()
+        val sortedGuids = sortServerGuidsByPing(request.snapshotGuids, results)
+        val fastestGuid = fastestSuccessfulServerGuid(request.snapshotGuids, results)
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val storedOrder = MmkvManager.decodeServerList(request.groupId)
+                val currentTargets = sortedGuids.filter { it in storedOrder }
+                val targetSet = currentTargets.toHashSet()
+                val sortedIterator = currentTargets.iterator()
+                val reordered = storedOrder.map { guid ->
+                    if (guid in targetSet) sortedIterator.next() else guid
+                }.toMutableList()
+                if (reordered != storedOrder) MmkvManager.encodeServerList(reordered, request.groupId)
+
+                cacheMutex.withLock { groupDataCache.remove(request.groupId) }
+                val refreshed = loadGroup(request.groupId, forceRefresh = true)
+                updateGroupUi(request.groupId, refreshed)
+
+                val selectedGuid = fastestGuid?.takeIf { it in reordered }
+                if (selectedGuid == null) {
+                    toastError(R.string.main_recommend_config_no_real_ping)
+                    return@launch
+                }
+                filterJob?.cancel()
+                savedStateHandle[SEARCH_QUERY_KEY] = ""
+                _uiState.update { it.copy(searchQuery = "") }
+                updateGroupUi(request.groupId, refreshed)
+                selectedGroupLoadJob?.cancel()
+                setSelectedSubscriptionId(request.groupId)
+                setSelectServer(selectedGuid)
+                _uiState.update {
+                    it.copy(
+                        selectedGroupId = request.groupId,
+                        selectedGuid = selectedGuid,
+                        locateTarget = LocateTarget(request.groupId, selectedGuid),
+                    )
+                }
+                val name = decodeServerConfig(selectedGuid)?.remarks?.ifBlank { selectedGuid } ?: selectedGuid
+                toast(getString(R.string.main_recommend_config_selected, name, results.getValue(selectedGuid)))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Recommend Config could not select a server", error)
+                toastError(R.string.toast_failure)
+            }
         }
     }
 

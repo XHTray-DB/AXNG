@@ -7,20 +7,20 @@ import org.junit.jupiter.api.Test
 
 class BulkTestMaintenanceTest {
     @Test
-    fun onlyWholeGroupRelayRunsTriggerAutomaticMaintenance() {
+    fun wholeGroupTcpAndRealTestsRunAutomaticMaintenance() {
         assertTrue(TestServiceMessage(key = 0, subscriptionId = "group").shouldRunAutomaticMaintenance())
-        assertFalse(
+        assertTrue(
             TestServiceMessage(
                 key = 0,
                 subscriptionId = "group",
-                serverGuids = listOf("selected"),
+                onlyTcp = true,
             ).shouldRunAutomaticMaintenance()
         )
         assertFalse(
             TestServiceMessage(
                 key = 0,
                 subscriptionId = "group",
-                onlyTcp = true,
+                serverGuids = listOf("selected"),
             ).shouldRunAutomaticMaintenance()
         )
         assertFalse(

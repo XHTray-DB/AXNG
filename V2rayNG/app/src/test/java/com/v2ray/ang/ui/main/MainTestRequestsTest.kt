@@ -1,9 +1,12 @@
 package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.ui.mobile.main.MainTestRequests
+import com.v2ray.ang.ui.mobile.main.MainBulkTestPurpose
 import com.v2ray.ang.ui.mobile.main.ServerTestDelays
+import com.v2ray.ang.ui.mobile.main.fastestSuccessfulServerGuid
 import com.v2ray.ang.ui.mobile.main.clearServerTestDelayForTarget
 import com.v2ray.ang.ui.mobile.main.selectServerTestTargets
+import com.v2ray.ang.ui.mobile.main.sortServerGuidsByPing
 import com.v2ray.ang.ui.mobile.main.updateServerTestDelays
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -84,6 +87,46 @@ class MainTestRequestsTest {
         assertFalse(requests.beginBulk("group", onlyTcp = false).onlyTcp)
         requests.cancelBulk()
         assertTrue(requests.beginBulk("group", onlyTcp = true).onlyTcp)
+    }
+
+    @Test
+    fun bulkRequestsKeepTheirOwnTargetSnapshotAndResultMap() {
+        val requests = MainTestRequests()
+        val tcp = requests.beginBulk(
+            groupId = "subscription",
+            onlyTcp = true,
+            targetGuids = listOf("a", "b", "c"),
+            purpose = MainBulkTestPurpose.RECOMMEND_TCP,
+        )
+        tcp.resultMillisByGuid["b"] = 12L
+        val real = requests.beginBulk(
+            groupId = "subscription",
+            targetGuids = listOf("b"),
+            purpose = MainBulkTestPurpose.RECOMMEND_REAL,
+            snapshotGuids = tcp.snapshotGuids,
+        )
+        real.resultMillisByGuid["b"] = 34L
+
+        assertEquals(listOf("a", "b", "c"), tcp.targetGuids)
+        assertEquals(listOf("a", "b", "c"), tcp.snapshotGuids)
+        assertEquals(mapOf("b" to 12L), tcp.resultMillisByGuid)
+        assertEquals(listOf("b"), real.targetGuids)
+        assertEquals(listOf("a", "b", "c"), real.snapshotGuids)
+        assertEquals(mapOf("b" to 34L), real.resultMillisByGuid)
+    }
+
+    @Test
+    fun recommendationRanksOnlySuccessfulRealPingsAndUsesSnapshotOrderForTies() {
+        val targets = listOf("a", "b", "c", "d")
+        val results = mapOf("a" to 41L, "b" to -1L, "c" to 41L, "d" to 8L)
+
+        assertEquals(listOf("d", "a", "c", "b"), sortServerGuidsByPing(targets, results))
+        assertEquals("d", fastestSuccessfulServerGuid(targets, results))
+        assertEquals(null, fastestSuccessfulServerGuid(targets, mapOf("a" to -1L, "b" to -2L)))
+
+        val tcpRespondersOnly = mapOf("b" to 24L, "d" to 9L)
+        assertEquals(listOf("d", "b", "a", "c"), sortServerGuidsByPing(targets, tcpRespondersOnly))
+        assertEquals("d", fastestSuccessfulServerGuid(targets, tcpRespondersOnly))
     }
 
     @Test

@@ -141,9 +141,7 @@ class RealPingWorkerService(
         } else {
             null
         }
-        if (!isTcpProbeTargetSupported(config, rawCustomConfig)) return retFailure
-        val url = config.server.orEmpty()
-        val port = config.serverPort.orEmpty().toInt()
-        return SpeedtestManager.socketConnectTime(url, port, 1000)
+        val target = resolveTcpProbeTarget(config, rawCustomConfig) ?: return retFailure
+        return SpeedtestManager.socketConnectTime(target.host, target.port, 1000)
     }
 }

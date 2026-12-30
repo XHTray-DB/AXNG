@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ServersCache
+import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.fmt.AetherFmt
 import com.v2ray.ang.firevpn.FireVpnHomeStatus
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.firevpn.fireVpnCountryFlag
@@ -98,8 +100,19 @@ internal fun MainHome(
     val profile = serverList.firstOrNull { it.guid == selectedGuid }?.profile
         ?: selectedGuid?.let { MmkvManager.decodeServerConfig(it) }
     val xrayCacheGuid = activeXrayGuid ?: selectedGuid
+    val xrayServer = serverList.firstOrNull { it.guid == xrayCacheGuid }
+    val xrayProfile = xrayServer?.profile ?: xrayCacheGuid?.let { MmkvManager.decodeServerConfig(it) }
     val xrayCache = xrayCacheGuid?.let { MmkvManager.decodeServerAffiliationInfo(it) }
-    val delayMs = xrayCache?.lastXrayPingMillis ?: xrayCache?.testDelayMillis ?: 0L
+    val aetherEndpoint = xrayProfile
+        ?.takeIf { it.configType == EConfigType.AETHER }
+        ?.aetherConfig
+        ?.let(AetherFmt::resolveTcpProbeEndpoint)
+        ?.displayValue()
+    val delayMs = if (aetherEndpoint != null) {
+        xrayServer?.tcpTestDelayMillis ?: 0L
+    } else {
+        xrayCache?.lastXrayPingMillis ?: xrayCache?.testDelayMillis ?: 0L
+    }
     val fireVpnDashboardConfirmed = fireVpnHomeStatus != null
     val fireVpnConnected = fireVpnState == FireVpnVpnService.STATE_CONNECTED && fireVpnDashboardConfirmed
     val fireVpnActive = fireVpnState in setOf(
@@ -196,6 +209,7 @@ internal fun MainHome(
         MainHomeServerSwitcher(
             engine = displayEngine,
             serverName = serverName,
+            aetherEndpoint = aetherEndpoint.takeIf { displayEngine == MainConnectionEngine.XRAY },
             flag = flag,
             servers = serverList,
             selectedGuid = selectedGuid,
@@ -297,6 +311,7 @@ private fun MainHomeQuickSetting(
 private fun MainHomeServerSwitcher(
     engine: MainConnectionEngine,
     serverName: String,
+    aetherEndpoint: String?,
     flag: String,
     servers: List<ServersCache>,
     selectedGuid: String?,
@@ -323,7 +338,11 @@ private fun MainHomeServerSwitcher(
     )
     val connectionTest = fireVpnStatus?.lastConnectionTest.takeIf { fireVpnTestReturned }
     val latencyText = if (engine == MainConnectionEngine.XRAY) {
-        if (xrayDelayMs > 0L) "$xrayDelayMs ms" else "—"
+        when {
+            aetherEndpoint != null && xrayDelayMs < 0L -> stringResource(R.string.main_home_failed)
+            xrayDelayMs > 0L -> "$xrayDelayMs ms"
+            else -> "—"
+        }
     } else {
         when {
             fireVpnTestRunning -> stringResource(R.string.main_home_testing)
@@ -334,6 +353,7 @@ private fun MainHomeServerSwitcher(
         }
     }
     val latencyColor = when {
+        engine == MainConnectionEngine.XRAY && aetherEndpoint != null && xrayDelayMs < 0L -> colors.error
         fireVpnTestRunning -> colors.primary
         fireVpnTestFailed || connectionTest?.ok == false -> colors.error
         (engine == MainConnectionEngine.XRAY && xrayDelayMs > 0L) || connectionTest?.ok == true -> colors.secondary
@@ -400,7 +420,7 @@ private fun MainHomeServerSwitcher(
                     )
                 }
                 Text(
-                    text = stringResource(
+                    text = aetherEndpoint ?: stringResource(
                         if (engine == MainConnectionEngine.XRAY) R.string.main_home_select_xray_server
                         else R.string.main_home_open_firevpn_servers,
                     ),

@@ -443,6 +443,11 @@
     <string name="main_home_enabled">روشن</string>
     <string name="main_home_disabled">خاموش</string>
     <string name="main_home_root_required">برای اشتراک‌گذاری LAN دسترسی روت لازم است.</string>
+    <string name="firevpn_requires_vpn_mode">FireVPN فقط در حالت VPN قابل اتصال است. برای اتصال، حالت را از «فقط پروکسی» به «VPN» تغییر دهید.</string>
+    <string name="main_recommend_config">پیشنهاد کانفیگ</string>
+    <string name="main_recommend_config_no_tcp">هیچ کانفیگی به TCPing پاسخ نداد.</string>
+    <string name="main_recommend_config_no_real_ping">هیچ‌یک از کانفیگ‌های پاسخ‌گوی TCP آزمون پینگ واقعی را با موفقیت نگذرانْد.</string>
+    <string name="main_recommend_config_selected">سریع‌ترین کانفیگ انتخاب شد: %1$s (%2$d میلی‌ثانیه).</string>
     <string name="connection_test_error">آزمایش اتصال ناموفق بود: %s</string>
     <string name="connection_test_fail">اینترنت در دسترس نیست</string>
     <string name="connection_test_error_status_code">کد خطا: #%d</string>

@@ -12,6 +12,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,7 +92,7 @@ fun MainTopBar(
                     Icon(painterResource(R.drawable.ic_speedometer_24dp), contentDescription = stringResource(R.string.title_real_ping_all_server))
                 }
                 IconButton(onClick = { onSelectionAction(MainSelectionAction.TcpPing) }) {
-                    Icon(painterResource(R.drawable.ic_arrow_forward_24dp), contentDescription = stringResource(R.string.title_ping_all_server))
+                    Text("⚡️", style = MaterialTheme.typography.titleMedium)
                 }
             } else if (!showSearch) {
                 IconButton(onClick = { onSearchToggle(true) }) {

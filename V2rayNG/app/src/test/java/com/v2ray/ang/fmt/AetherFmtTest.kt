@@ -5,6 +5,7 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.util.JsonUtil
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -35,6 +36,32 @@ class AetherFmtTest {
         assertEquals("NL", config["psiphonRegion"].asString)
         assertEquals("aether.example.com", config["address"].asString)
         assertEquals("1701", config["port"].asString)
+        assertEquals("127.0.0.1", profile.server)
+        assertEquals("10819", profile.serverPort)
+        assertEquals(
+            AetherTcpProbeEndpoint("aether.example.com", 1701),
+            AetherFmt.resolveTcpProbeEndpoint(profile.aetherConfig),
+        )
+    }
+
+    @Test
+    fun aetherEndpointRequiresACompleteValidAddressAndPort() {
+        assertNull(AetherFmt.resolveTcpProbeEndpoint("""{"protocol":"masque","address":"peer.test"}"""))
+        assertNull(AetherFmt.resolveTcpProbeEndpoint("""{"protocol":"masque","address":"peer.test","port":"70000"}"""))
+        assertNull(AetherFmt.resolveTcpProbeEndpoint("""{"protocol":"masque","address":"peer test","port":"443"}"""))
+    }
+
+    @Test
+    fun chainedAetherProtocolsUseTheOuterPeerInsteadOfAddressAndPort() {
+        val endpoint = AetherFmt.resolveTcpProbeEndpoint(
+            """{"protocol":"gool","address":"local.invalid","port":"10819","wiwOuter":"198.51.100.7:443","wiwInner":"192.0.2.10:1701"}""",
+        )
+        assertEquals(AetherTcpProbeEndpoint("198.51.100.7", 443), endpoint)
+        assertNull(
+            AetherFmt.resolveTcpProbeEndpoint(
+                """{"protocol":"mim","address":"peer.invalid","port":"443","wiwOuter":"peer.test:nope"}""",
+            ),
+        )
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.v2ray.ang.service
 
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -67,6 +68,23 @@ class TcpProbeEligibilityTest {
     fun unsupportedComplexAndUdpProfileTypesRemainExcluded() {
         assertFalse(isTcpProbeTargetSupported(ProfileItem(configType = EConfigType.HYSTERIA2, server = "host.test", serverPort = "443")))
         assertFalse(isTcpProbeTargetSupported(ProfileItem(configType = EConfigType.WIREGUARD, server = "host.test", serverPort = "443")))
+    }
+
+    @Test
+    fun aetherUsesItsConfiguredRemotePeerAndRejectsMissingEndpoints() {
+        val profile = ProfileItem(
+            configType = EConfigType.AETHER,
+            server = "127.0.0.1",
+            serverPort = "10819",
+            aetherConfig = """{"protocol":"masque","address":"162.159.199.2","port":"1701"}""",
+        )
+        assertTrue(isTcpProbeTargetSupported(profile))
+        assertEquals(TcpProbeTarget("162.159.199.2", 1701), resolveTcpProbeTarget(profile))
+        assertFalse(
+            isTcpProbeTargetSupported(
+                profile.copy(aetherConfig = """{"protocol":"masque","address":"162.159.199.2"}"""),
+            ),
+        )
     }
 
     private fun customTargetIsEligible(

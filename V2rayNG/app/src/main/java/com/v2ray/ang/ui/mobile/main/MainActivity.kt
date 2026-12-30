@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.firevpn.fireVpnConnectionAllowed
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
@@ -261,6 +262,10 @@ open class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun connectFireVpn() {
+        if (!fireVpnConnectionAllowed(SettingsManager.isVpnMode())) {
+            toast(R.string.firevpn_requires_vpn_mode)
+            return
+        }
         val intent = VpnService.prepare(this)
         if (intent == null) startFireVpn() else requestFireVpnPermission.launch(intent)
     }

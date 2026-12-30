@@ -9,7 +9,66 @@ import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.Utils
 import java.net.URI
 
+data class AetherTcpProbeEndpoint(val address: String, val port: Int) {
+    fun displayValue(): String {
+        val displayAddress = if (address.contains(':') && !address.startsWith('[')) "[$address]" else address
+        return "$displayAddress:$port"
+    }
+}
+
 object AetherFmt : FmtBase() {
+    /** Resolve the remote socket peer without confusing it with Aether's local proxy listener. */
+    fun resolveTcpProbeEndpoint(rawConfig: String?): AetherTcpProbeEndpoint? {
+        val config = JsonUtil.parseString(rawConfig) ?: return null
+        val protocol = config.get("protocol")
+            ?.takeIf { it.isJsonPrimitive }
+            ?.asString
+            ?.trim()
+            ?.lowercase()
+            .orEmpty()
+        if (protocol in CHAINED_PROTOCOLS) {
+            return parseWiwOuter(config.get("wiwOuter")?.takeIf { it.isJsonPrimitive }?.asString)
+        }
+
+        val address = config.get("address")
+            ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            ?.asString
+            ?.trim()
+            ?: return null
+        val port = config.get("port")
+            ?.takeIf { it.isJsonPrimitive }
+            ?.asString
+            ?.toIntOrNull()
+            ?: return null
+        return endpoint(address, port)
+    }
+
+    private fun parseWiwOuter(raw: String?): AetherTcpProbeEndpoint? {
+        val value = raw?.trim()?.takeIf { it.isNotEmpty() && it.none(Char::isWhitespace) } ?: return null
+        val host: String
+        val portText: String
+        if (value.startsWith('[')) {
+            val closingBracket = value.indexOf(']')
+            if (closingBracket <= 1 || value.getOrNull(closingBracket + 1) != ':') return null
+            host = value.substring(1, closingBracket)
+            portText = value.substring(closingBracket + 2)
+        } else {
+            val separator = value.lastIndexOf(':')
+            if (separator <= 0) return null
+            host = value.substring(0, separator)
+            portText = value.substring(separator + 1)
+        }
+        val port = portText.toIntOrNull() ?: return null
+        return endpoint(host, port)
+    }
+
+    private fun endpoint(rawAddress: String, port: Int): AetherTcpProbeEndpoint? {
+        val address = rawAddress.trim().removePrefix("[").removeSuffix("]")
+        if (address.isBlank() || address.any(Char::isWhitespace) || address.any { it in "/?#@[]" }) return null
+        if (port !in 1..65535) return null
+        return AetherTcpProbeEndpoint(address, port)
+    }
+
     fun parse(str: String): ProfileItem? {
         val config = ProfileItem.create(EConfigType.AETHER)
         val uri = URI(Utils.fixIllegalUrl(str))
@@ -29,6 +88,8 @@ object AetherFmt : FmtBase() {
         config.serverPort = AppConfig.AETHER_PORT.toString()
         return config
     }
+
+    private val CHAINED_PROTOCOLS = setOf("mim", "gool", "gool-classic")
 
     private fun flatQueryConfig(uri: URI, query: Map<String, String>): String? {
         val json = JsonObject()
