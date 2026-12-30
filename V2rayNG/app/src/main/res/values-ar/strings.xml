@@ -643,4 +643,7 @@
     <string name="action_more">المزيد</string>
     <string name="action_clear">مسح</string>
     <string name="connection_connected_tv">متصل</string>
+    <string name="quick_settings_dial_mode_none">لا شيء</string>
+    <string name="quick_settings_tcp_auto_ttl_title">استخدام TTL تلقائي</string>
+    <string name="quick_settings_tcp_auto_ttl_summary">يحدد TTL لحزمة TCP-Spoofing الوهمية؛ ولا يغيّر TTL لاتصال TLS الحقيقي.</string>
 </resources>

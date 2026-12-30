@@ -10,7 +10,7 @@ class DialModeQuickSettingsPresetsTest {
     @Test
     fun exposesTheRequestedCategoryLabelsInOrderAndShowsRawOnlyForDecoy() {
         assertEquals(
-            listOf("SniSpoofing", "TCPSpoofing", "TTL.Auto", "TLH"),
+            listOf("none", "SniSpoofing", "TCPSpoofing", "TTL.Auto", "TLH"),
             DialModeQuickSettingsPresets.categories,
         )
         assertTrue(DialModeQuickSettingsPresets.showRawField(DialModeQuickSettingsPresets.SNI_SPOOFING))
@@ -18,6 +18,8 @@ class DialModeQuickSettingsPresetsTest {
         assertFalse(DialModeQuickSettingsPresets.showRawField(DialModeQuickSettingsPresets.TTL_AUTO))
         assertFalse(DialModeQuickSettingsPresets.showRawField(DialModeQuickSettingsPresets.TLH))
         assertFalse(DialModeQuickSettingsPresets.showRawField(null))
+        assertEquals(DialModeQuickSettingsPresets.NONE, DialModeQuickSettingsPresets.categoryFor(""))
+        assertEquals("", DialModeQuickSettingsPresets.defaultValue(DialModeQuickSettingsPresets.NONE))
     }
 
     @Test
@@ -50,7 +52,7 @@ class DialModeQuickSettingsPresetsTest {
             DialModeQuickSettingsPresets.defaultValue(DialModeQuickSettingsPresets.SNI_SPOOFING),
         )
         assertEquals(
-            "TCP-Spoofing.auth.vercel.com",
+            "TCP-Spoofing.auth.vercel.com;ttl.auto",
             DialModeQuickSettingsPresets.defaultValue(DialModeQuickSettingsPresets.TCP_SPOOFING),
         )
         assertTrue(DialModeQuickSettingsPresets.sniSpoofing.any { it.value.contains("hostname.auto.") })
@@ -109,18 +111,21 @@ class DialModeQuickSettingsPresetsTest {
             DialModeQuickSettingsPresets.tcpDomains,
         )
         assertEquals(
-            DialModeQuickSettingsPresets.tcpDomains.map { "TCP-Spoofing.$it" },
+            DialModeQuickSettingsPresets.tcpDomains.map { "TCP-Spoofing.$it;ttl.auto" },
             DialModeQuickSettingsPresets.tcpSpoofing.map { it.value },
         )
         val option = DialModeQuickSettingsPresets.tcpDomainOptions.last()
         assertEquals(
-            "TCP-Spoofing.auth.vercel.com||TCP-Spoofing.static.cloudflareinsights.com||" +
-                "TCP-Spoofing.security.vercel.com||TCP-Spoofing.newassets.hcaptcha.com||TCP-Spoofing.hcaptcha.com",
+            "TCP-Spoofing.auth.vercel.com;ttl.auto||TCP-Spoofing.static.cloudflareinsights.com;ttl.auto||" +
+                "TCP-Spoofing.security.vercel.com;ttl.auto||TCP-Spoofing.newassets.hcaptcha.com;ttl.auto||TCP-Spoofing.hcaptcha.com;ttl.auto",
             DialModeQuickSettingsPresets.tcpValue(option),
         )
         assertEquals(DialModeQuickSettingsPresets.tcpDomains, DialModeQuickSettingsPresets.tcpDomainsForOption(option))
         assertEquals(listOf("auth.vercel.com"), DialModeQuickSettingsPresets.tcpDomainsForOption("auth.vercel.com"))
         assertEquals(option, DialModeQuickSettingsPresets.tcpDomainOption(DialModeQuickSettingsPresets.tcpValue(option)))
+        assertTrue(DialModeQuickSettingsPresets.tcpAutoTtlEnabled(DialModeQuickSettingsPresets.tcpValue(option)) == true)
+        assertTrue(DialModeQuickSettingsPresets.tcpAutoTtlEnabled(DialModeQuickSettingsPresets.tcpValue(option, false)) == false)
+        assertEquals("TCP-Spoofing.hcaptcha.com", DialModeQuickSettingsPresets.tcpValue("hcaptcha.com", false))
         assertEquals(
             listOf("chatgpt.com", "grok.com", "hcapcha.com", "linkedin.com"),
             DialModeQuickSettingsPresets.domains,

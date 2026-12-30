@@ -633,4 +633,7 @@
     <string name="action_more">更多</string>
     <string name="action_clear">清除</string>
     <string name="connection_connected_tv">已连接</string>
+    <string name="quick_settings_dial_mode_none">无</string>
+    <string name="quick_settings_tcp_auto_ttl_title">使用自动 TTL</string>
+    <string name="quick_settings_tcp_auto_ttl_summary">为 TCP-Spoofing 伪造数据包选择 TTL；不会更改真实 TLS 连接的 TTL。</string>
 </resources>

@@ -636,4 +636,7 @@
     <string name="action_more">Daha çox</string>
     <string name="action_clear">Təmizlə</string>
     <string name="connection_connected_tv">Qoşuldu</string>
+    <string name="quick_settings_dial_mode_none">Heç biri</string>
+    <string name="quick_settings_tcp_auto_ttl_title">Avtomatik TTL istifadə et</string>
+    <string name="quick_settings_tcp_auto_ttl_summary">TCP-Spoofing saxta paketi üçün TTL-ni təyin edir; həqiqi TLS bağlantısının TTL-si dəyişmir.</string>
 </resources>

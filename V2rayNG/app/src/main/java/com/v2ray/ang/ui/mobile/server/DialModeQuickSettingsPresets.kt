@@ -20,6 +20,7 @@ internal data class DialModeListParts(
 
 /** Structured inputs for every DialMode family supported by the Xray core bundled by CI. */
 internal object DialModeQuickSettingsPresets {
+    const val NONE = "none"
     const val SNI_SPOOFING = "SniSpoofing"
     const val TCP_SPOOFING = "TCPSpoofing"
     const val TTL_AUTO = "TTL.Auto"
@@ -29,7 +30,7 @@ internal object DialModeQuickSettingsPresets {
     private const val ALL_DOMAINS_VALUE = "chatgpt.com|grok.com|hcapcha.com|linkedin.com"
     private const val ALL_TCP_DOMAINS_OPTION = "All five domains (random alternative per dial)"
 
-    val categories = listOf(SNI_SPOOFING, TCP_SPOOFING, TTL_AUTO, TLH)
+    val categories = listOf(NONE, SNI_SPOOFING, TCP_SPOOFING, TTL_AUTO, TLH)
     val domains = listOf("chatgpt.com", "grok.com", "hcapcha.com", "linkedin.com")
     val domainOptions = domains + ALL_DOMAINS_OPTION
     val tcpDomains = listOf(
@@ -72,7 +73,7 @@ internal object DialModeQuickSettingsPresets {
     }
 
     val tcpSpoofing: List<DialModeQuickPreset> = tcpDomains.map { domain ->
-        val value = "TCP-Spoofing.$domain"
+        val value = tcpValue(domain)
         DialModeQuickPreset(value, value)
     }
 
@@ -91,7 +92,7 @@ internal object DialModeQuickSettingsPresets {
 
     fun defaultValue(category: String?): String = when (category) {
         SNI_SPOOFING -> "Decoy222.clienthello.auto.$ALL_DOMAINS_VALUE"
-        TCP_SPOOFING -> "TCP-Spoofing.auth.vercel.com"
+        TCP_SPOOFING -> tcpValue(tcpDomains.first())
         TTL_AUTO -> "ttl.auto"
         TLH -> "oob.0"
         else -> ""
@@ -111,11 +112,14 @@ internal object DialModeQuickSettingsPresets {
         else -> ""
     }
 
-    fun tcpValue(option: String): String = if (option == ALL_TCP_DOMAINS_OPTION) {
-        tcpDomains.joinToString("||") { "TCP-Spoofing.$it" }
+    fun tcpValue(option: String, useAutoTtl: Boolean = true): String = if (option == ALL_TCP_DOMAINS_OPTION) {
+        tcpDomains.joinToString("||") { tcpMode(it, useAutoTtl) }
     } else {
-        "TCP-Spoofing.$option"
+        tcpMode(option, useAutoTtl)
     }
+
+    private fun tcpMode(domain: String, useAutoTtl: Boolean): String =
+        "TCP-Spoofing.$domain" + if (useAutoTtl) ";ttl.auto" else ""
 
     fun tcpDomainsForOption(option: String): List<String> = when {
         option == ALL_TCP_DOMAINS_OPTION -> tcpDomains
@@ -123,11 +127,23 @@ internal object DialModeQuickSettingsPresets {
         else -> emptyList()
     }
 
-    fun tcpDomainOption(value: String): String = when {
-        value.isBlank() -> tcpDomains.first()
-        value == tcpDomains.joinToString("||") { "TCP-Spoofing.$it" } -> ALL_TCP_DOMAINS_OPTION
-        value.startsWith("TCP-Spoofing.") -> value.removePrefix("TCP-Spoofing.").takeIf { it in tcpDomains } ?: tcpDomains.first()
-        else -> tcpDomains.first()
+    fun tcpDomainOption(value: String): String {
+        if (value.isBlank()) return tcpDomains.first()
+        val alternatives = value.split("||")
+        val domains = alternatives.mapNotNull { alternative ->
+            alternative.split(';')
+                .firstOrNull { it.startsWith("TCP-Spoofing.") }
+                ?.removePrefix("TCP-Spoofing.")
+        }
+        if (domains == tcpDomains) return ALL_TCP_DOMAINS_OPTION
+        return domains.firstOrNull()?.takeIf { it in tcpDomains } ?: tcpDomains.first()
+    }
+
+    fun tcpAutoTtlEnabled(value: String): Boolean? {
+        val alternatives = value.split("||")
+            .filter { alternative -> alternative.split(';').any { it.startsWith("TCP-Spoofing.") } }
+        if (alternatives.isEmpty()) return null
+        return alternatives.all { alternative -> "ttl.auto" in alternative.split(';') }
     }
 
     fun decoyParts(value: String): DecoyDialModeParts? {
@@ -264,6 +280,7 @@ internal object DialModeQuickSettingsPresets {
             entries.any { it.startsWith("TCP-Spoofing.") } -> TCP_SPOOFING
             entries.any { it.startsWith("ttl.") || it.startsWith("ttl4.") || it.startsWith("ttl6.") } -> TTL_AUTO
             entries.any { it.startsWith("oob.") || it.startsWith("oob4.") || it.startsWith("oob6.") } -> TLH
+            value.isBlank() -> NONE
             else -> null
         }
     }

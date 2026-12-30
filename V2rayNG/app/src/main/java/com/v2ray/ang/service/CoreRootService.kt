@@ -14,6 +14,7 @@ import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.root.RootProxyManager
 import com.v2ray.ang.root.RootTcpSpoofingManager
 import com.v2ray.ang.util.LogUtil
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -56,10 +57,17 @@ class CoreRootService : Service(), ServiceControl {
         },
         startRootProxy = { RootProxyManager.start(this) },
         stopRootProxy = { RootProxyManager.stop(this) },
-        stopCoreLoop = {
-            CoreServiceManager.stopCoreLoop {
-                RootTcpSpoofingManager.stopAfterCoreShutdown()
-            }
+        stopCoreLoop = { stopScope ->
+            val stopped = CompletableDeferred<Unit>()
+            CoreServiceManager.stopCoreLoop(
+                onNativeStopComplete = {
+                    // Keep the raw helper alive until Xray has stopped using its descriptors.
+                    RootTcpSpoofingManager.stopAfterCoreShutdown()
+                    stopped.complete(Unit)
+                },
+                stopScope = stopScope,
+            )
+            stopped.await()
         },
         stopSelf = { stopSelf() },
     )
@@ -101,7 +109,7 @@ class CoreRootService : Service(), ServiceControl {
 
 /**
  * Coordinates [CoreRootService] start/stop transitions and keeps core startup and root
- * routing setup off the main thread while preserving foreground-first and teardown invariants.
+ * routing setup and teardown off the main thread while preserving foreground-first and teardown invariants.
  */
 internal class RootServiceLifecycle(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -111,7 +119,7 @@ internal class RootServiceLifecycle(
     private val startCoreLoop: () -> Boolean,
     private val startRootProxy: () -> Boolean,
     private val stopRootProxy: () -> Unit,
-    private val stopCoreLoop: () -> Unit,
+    private val stopCoreLoop: suspend (CoroutineScope) -> Unit,
     private val stopSelf: () -> Unit,
     private val logInfo: (String) -> Unit = { LogUtil.i(AppConfig.TAG, it) },
     private val logWarn: (String) -> Unit = { LogUtil.w(AppConfig.TAG, it) },
@@ -122,6 +130,8 @@ internal class RootServiceLifecycle(
     private val stateLock = Any()
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(serviceJob + ioDispatcher)
+    private val teardownJob = SupervisorJob()
+    private val teardownScope = CoroutineScope(teardownJob + ioDispatcher)
     private val hasTornDown = AtomicBoolean(false)
 
     @Volatile
@@ -175,15 +185,31 @@ internal class RootServiceLifecycle(
         // blackholing all traffic until the next start/stop cycle clears it. Bound the wait
         // to avoid an ANR if su or setup hangs during traffic-leak-safe teardown.
         runBlocking {
-            withTimeoutOrNull(teardownTimeoutMs) {
-                serviceJob.cancelAndJoin()
+            if (withTimeoutOrNull(teardownTimeoutMs) { serviceJob.cancelAndJoin() } == null) {
+                logWarn("StartCore-Root: setup did not finish before the teardown timeout")
             }
-        }
-        if (hasTornDown.compareAndSet(false, true)) {
-            // Remove routing rules BEFORE stopping the core so traffic is never redirected
-            // to a dead listener. Synchronous on purpose — leaving rules behind breaks the net.
-            stopRootProxy()
-            stopCoreLoop()
+            if (hasTornDown.compareAndSet(false, true)) {
+                val teardown = teardownScope.launch {
+                    // Remove routing rules BEFORE stopping the core so traffic is never
+                    // redirected to a dead listener. Both root operations stay off main.
+                    try {
+                        stopRootProxy()
+                    } catch (e: Exception) {
+                        logError("StartCore-Root: failed to remove root routing", e)
+                    }
+                    try {
+                        stopCoreLoop(teardownScope)
+                    } catch (e: Exception) {
+                        logError("StartCore-Root: failed to finish core/helper shutdown", e)
+                    }
+                }
+                if (withTimeoutOrNull(teardownTimeoutMs) { teardown.join(); true } != true) {
+                    logWarn("StartCore-Root: core/helper teardown exceeded the timeout")
+                    teardownJob.cancel()
+                } else {
+                    teardownJob.cancelAndJoin()
+                }
+            }
         }
     }
 

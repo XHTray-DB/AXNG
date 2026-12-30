@@ -634,4 +634,7 @@
     <string name="action_back">Voltar</string>
     <string name="action_more">Mais</string>
     <string name="action_clear">Limpar</string>
+    <string name="quick_settings_dial_mode_none">Nenhum</string>
+    <string name="quick_settings_tcp_auto_ttl_title">Usar TTL automático</string>
+    <string name="quick_settings_tcp_auto_ttl_summary">Define um TTL para o pacote falso do TCP-Spoofing; o TTL da ligação TLS real não é alterado.</string>
 </resources>

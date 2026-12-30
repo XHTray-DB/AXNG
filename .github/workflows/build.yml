@@ -233,6 +233,8 @@ jobs:
         git -C Xray-core-fix apply ../patches/xray-tcpspoofing-diagnostics.patch
         git -C Xray-core-fix apply --check ../patches/xray-tcpspoofing-ttl.patch
         git -C Xray-core-fix apply ../patches/xray-tcpspoofing-ttl.patch
+        git -C Xray-core-fix apply --check ../patches/xray-tcpspoofing-route-autottl.patch
+        git -C Xray-core-fix apply ../patches/xray-tcpspoofing-route-autottl.patch
         cd AndroidLibXrayLite
         EXPECTED_XRAY_REPLACE='replace github.com/xtls/xray-core => github.com/XHTray-DB/Xray-core v0.0.0-20261216204658-e18c498873fd'
         grep -Fx "$EXPECTED_XRAY_REPLACE" go.mod

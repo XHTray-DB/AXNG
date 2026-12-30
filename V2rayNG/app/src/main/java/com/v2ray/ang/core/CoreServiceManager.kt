@@ -206,7 +206,10 @@ object CoreServiceManager {
      * Unregisters broadcast receivers, stops notifications, and shuts down plugins.
      * @return True if the core was stopped successfully, false otherwise.
      */
-    fun stopCoreLoop(onNativeStopComplete: (() -> Unit)? = null): Boolean {
+    fun stopCoreLoop(
+        onNativeStopComplete: (() -> Unit)? = null,
+        stopScope: CoroutineScope? = null,
+    ): Boolean {
         AetherRunner.stop()
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService()
@@ -219,7 +222,7 @@ object CoreServiceManager {
 
         val coreWasRunning = isRunning()
         if (coreWasRunning || onNativeStopComplete != null) {
-            CoroutineScope(Dispatchers.IO).launch {
+            (stopScope ?: CoroutineScope(Dispatchers.IO)).launch {
                 try {
                     if (coreWasRunning) {
                         coreController.stopLoop()

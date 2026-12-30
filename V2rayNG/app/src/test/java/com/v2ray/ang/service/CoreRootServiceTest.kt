@@ -251,6 +251,62 @@ class CoreRootServiceTest {
     }
 
     @Test
+    fun destroyRunsRootAndCoreHelperTeardownOffCallerThreadAndWaitsForCompletion() {
+        val callerThread = Thread.currentThread()
+        val setupCompleted = CountDownLatch(1)
+        val teardownEntered = CountDownLatch(1)
+        val releaseTeardown = CountDownLatch(1)
+        val destroyCompleted = CountDownLatch(1)
+        val rootStopThread = AtomicReference<Thread?>()
+        val coreStopThread = AtomicReference<Thread?>()
+        val events = Collections.synchronizedList(mutableListOf<String>())
+
+        val lifecycle = RootServiceLifecycle(
+            ioDispatcher = Dispatchers.IO,
+            ensureForeground = {},
+            isCoreRunning = { false },
+            startCoreLoop = { true },
+            startRootProxy = {
+                setupCompleted.countDown()
+                true
+            },
+            stopRootProxy = {
+                rootStopThread.set(Thread.currentThread())
+                events.add("stopRootProxy")
+            },
+            stopCoreLoop = {
+                coreStopThread.set(Thread.currentThread())
+                events.add("stopCoreLoop")
+                teardownEntered.countDown()
+                assertTrue(releaseTeardown.await(5, TimeUnit.SECONDS))
+                events.add("helperStopped")
+            },
+            stopSelf = {},
+            logInfo = {},
+            logWarn = {},
+            logError = { _, _ -> },
+        )
+
+        lifecycle.onStartCommand()
+        assertTrue(setupCompleted.await(5, TimeUnit.SECONDS))
+        val destroyThread = Thread {
+            lifecycle.onDestroy()
+            destroyCompleted.countDown()
+        }
+        destroyThread.start()
+
+        assertTrue(teardownEntered.await(5, TimeUnit.SECONDS))
+        assertFalse(destroyCompleted.await(100, TimeUnit.MILLISECONDS))
+        releaseTeardown.countDown()
+        assertTrue(destroyCompleted.await(5, TimeUnit.SECONDS))
+        destroyThread.join(5_000)
+
+        assertNotSame(callerThread, rootStopThread.get())
+        assertNotSame(callerThread, coreStopThread.get())
+        assertEquals(listOf("stopRootProxy", "stopCoreLoop", "helperStopped"), events)
+    }
+
+    @Test
     fun stopWhileCoreSetupIsInFlightSkipsRootRulesAndTearsDownAfterSetupExits() {
         val coreEntered = CountDownLatch(1)
         val releaseCore = CountDownLatch(1)

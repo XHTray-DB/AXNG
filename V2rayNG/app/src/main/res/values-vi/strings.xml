@@ -633,4 +633,7 @@
     <string name="action_more">Thêm</string>
     <string name="action_clear">Xoá</string>
     <string name="connection_connected_tv">Đã kết nối</string>
+    <string name="quick_settings_dial_mode_none">Không dùng</string>
+    <string name="quick_settings_tcp_auto_ttl_title">Dùng TTL tự động</string>
+    <string name="quick_settings_tcp_auto_ttl_summary">Tự chọn TTL cho gói giả TCP-Spoofing; không thay đổi TTL của kết nối TLS thật.</string>
 </resources>

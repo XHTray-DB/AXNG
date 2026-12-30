@@ -635,4 +635,7 @@
     <string name="action_more">قلوه</string>
     <string name="action_clear">روفتن</string>
     <string name="connection_connected_tv">منپیز هڌ</string>
+    <string name="quick_settings_dial_mode_none">هیچ‌کدام</string>
+    <string name="quick_settings_tcp_auto_ttl_title">استفاده از TTL خودکار</string>
+    <string name="quick_settings_tcp_auto_ttl_summary">TTL بستهٔ جعلی TCP-Spoofing را تعیین می‌کند؛ TTL اتصال واقعی TLS تغییر نمی‌کند.</string>
 </resources>

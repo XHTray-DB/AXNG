@@ -639,4 +639,7 @@
     <string name="action_more">Ещё</string>
     <string name="action_clear">Очистить</string>
     <string name="connection_connected_tv">Соединено</string>
+    <string name="quick_settings_dial_mode_none">Нет</string>
+    <string name="quick_settings_tcp_auto_ttl_title">Использовать авто-TTL</string>
+    <string name="quick_settings_tcp_auto_ttl_summary">Подбирает TTL для поддельного пакета TCP-Spoofing; TTL реального TLS-соединения не меняется.</string>
 </resources>

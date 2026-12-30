@@ -669,4 +669,7 @@
     <string name="core_extra_he_interleave">happyEyeballs: interleave</string>
     <string name="core_extra_he_success_definition">happyEyeballs: successDefinition</string>
     <string name="core_extra_he_assurance_first_interleave">happyEyeballs: assuranceFirstInterleave</string>
+    <string name="quick_settings_dial_mode_none">None</string>
+    <string name="quick_settings_tcp_auto_ttl_title">Use automatic TTL</string>
+    <string name="quick_settings_tcp_auto_ttl_summary">Find a TTL for the TCP-Spoofing packet; this does not change the real TLS connection’s TTL.</string>
 </resources>

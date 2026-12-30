@@ -635,4 +635,7 @@
     <string name="action_more">আরও</string>
     <string name="action_clear">সাফ করুন</string>
     <string name="connection_connected_tv">সংযুক্ত</string>
+    <string name="quick_settings_dial_mode_none">কিছুই নয়</string>
+    <string name="quick_settings_tcp_auto_ttl_title">স্বয়ংক্রিয় TTL ব্যবহার করুন</string>
+    <string name="quick_settings_tcp_auto_ttl_summary">TCP-Spoofing নকল প্যাকেটের TTL নির্ধারণ করে; আসল TLS সংযোগের TTL বদলায় না।</string>
 </resources>

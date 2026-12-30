@@ -1,0 +1,384 @@
+diff --git a/transport/internet/dialmode_autottl.go b/transport/internet/dialmode_autottl.go
+index df0f161c..7fb1a4e2 100644
+--- a/transport/internet/dialmode_autottl.go
++++ b/transport/internet/dialmode_autottl.go
+@@ -6,6 +6,7 @@ import (
+ 	"context"
+ 	"net"
+ 	"slices"
++	"strconv"
+ 	"sync"
+ 	"syscall"
+ 	"time"
+@@ -16,6 +17,7 @@ import (
+ const (
+ 	autoTTLFallback = 10
+ 	autoTTLMax      = 40
++	autoTTLMargin   = 2
+ 	autoTTLCacheFor = 45 * time.Second // short: paths change on unstable networks
+ )
+ 
+@@ -24,9 +26,15 @@ type autoTTLEntry struct {
+ 	expires time.Time
+ }
+ 
+-var autoTTLCache sync.Map // remote "ip:port" -> autoTTLEntry
++var autoTTLCache sync.Map // route key -> autoTTLEntry
+ 
+-var autoTTLFlights sync.Map // remote "ip:port" -> *autoTTLFlight
++var autoTTLFlights sync.Map // route key -> *autoTTLFlight
++
++type autoTTLRoute struct {
++	local       net.Addr
++	sockopt     *SocketConfig
++	controllers []func(network, address string, c syscall.RawConn) error
++}
+ 
+ type autoTTLFlight struct {
+ 	done chan struct{}
+@@ -53,8 +61,9 @@ func shareTTL(ctx context.Context, key string, search func() byte) byte {
+ 	}
+ }
+ 
+-// pickTTL binary searches the smallest TTL that reaches the server and returns
+-// one less, so the packet passes the path but expires just before the server.
++// pickTTL binary searches the smallest TTL that reaches the server and leaves a
++// two-hop margin. The extra hop avoids endpoint delivery when probe and packet
++// forwarding differ by one hop while still allowing nearby middleboxes to see it.
+ func pickTTL(reaches func(int) bool) byte {
+ 	if !reaches(autoTTLMax) {
+ 		return autoTTLFallback
+@@ -67,33 +76,67 @@ func pickTTL(reaches func(int) bool) byte {
+ 			lo = mid + 1
+ 		}
+ 	}
+-	if lo <= 1 { // a local proxy answers: the distance is unknown
++	if lo <= autoTTLMargin { // a local proxy answers: the distance is unknown
+ 		return autoTTLFallback
+ 	}
+-	return byte(lo - 1)
++	return byte(lo - autoTTLMargin)
++}
++
++func autoTTLRouteKey(remote net.Addr, route autoTTLRoute) string {
++	localIP := ""
++	if local, ok := route.local.(*net.TCPAddr); ok {
++		localIP = local.IP.String()
++	}
++	mark, iface := int32(0), ""
++	if route.sockopt != nil {
++		mark, iface = route.sockopt.Mark, route.sockopt.Interface
++	}
++	return remote.String() + "|src=" + localIP + "|mark=" + strconv.FormatInt(int64(mark), 10) + "|if=" + iface
+ }
+ 
+-func findTTL(ctx context.Context, remote net.Addr, ipv6 bool) byte {
+-	key := remote.String()
++func autoTTLProbeLocalAddr(local net.Addr) net.Addr {
++	if tcp, ok := local.(*net.TCPAddr); ok {
++		return &net.TCPAddr{IP: slices.Clone(tcp.IP), Zone: tcp.Zone}
++	}
++	return nil
++}
++
++func findTTL(ctx context.Context, remote net.Addr, ipv6 bool, route autoTTLRoute) byte {
++	key := autoTTLRouteKey(remote, route)
+ 	if e, ok := autoTTLCache.Load(key); ok && time.Now().Before(e.(autoTTLEntry).expires) {
+ 		return e.(autoTTLEntry).ttl
+ 	}
+ 	// The search outlives a canceled dial, as other dials may be waiting for it.
+ 	searchCtx := context.WithoutCancel(ctx)
+ 	return shareTTL(ctx, key, func() byte {
+-		ControllersLock.Lock()
+-		controllers := slices.Clone(Controllers)
+-		ControllersLock.Unlock()
+ 		probe := func(n int) bool {
+-			d := net.Dialer{Timeout: time.Second, Control: func(network, address string, c syscall.RawConn) error {
+-				for _, ctl := range controllers {
+-					if err := ctl(network, address, c); err != nil {
+-						return err
++			d := net.Dialer{Timeout: time.Second, LocalAddr: autoTTLProbeLocalAddr(route.local)}
++			if route.sockopt != nil || len(route.controllers) > 0 {
++				d.Control = func(network, address string, c syscall.RawConn) error {
++					for _, ctl := range route.controllers {
++						if err := ctl(network, address, c); err != nil {
++							return err
++						}
+ 					}
++					if route.sockopt != nil {
++						var sockErr error
++						if err := c.Control(func(fd uintptr) {
++							sockErr = applyOutboundSocketOptions(network, address, fd, route.sockopt)
++						}); err != nil {
++							return err
++						}
++						if sockErr != nil {
++							return sockErr
++						}
++					}
++					return setSocketTTL(c, ipv6, n)
++				}
++			} else {
++				d.Control = func(_, _ string, c syscall.RawConn) error {
++					return setSocketTTL(c, ipv6, n)
+ 				}
+-				return setSocketTTL(c, ipv6, n)
+-			}}
+-			conn, err := d.DialContext(searchCtx, "tcp", key)
++			}
++			conn, err := d.DialContext(searchCtx, "tcp", remote.String())
+ 			if err != nil {
+ 				return false
+ 			}
+@@ -109,13 +152,13 @@ func findTTL(ctx context.Context, remote net.Addr, ipv6 bool) byte {
+ }
+ 
+ // resolveAutoTTL replaces "auto" steps (value 0) with the TTL found for remote.
+-func resolveAutoTTL(ctx context.Context, steps []dialStep, remote net.Addr, ipv6 bool) []dialStep {
++func resolveAutoTTL(ctx context.Context, steps []dialStep, remote net.Addr, ipv6 bool, route autoTTLRoute) []dialStep {
+ 	auto := func(s dialStep) bool { return !s.passthrough && s.v == 0 }
+ 	if !slices.ContainsFunc(steps, auto) {
+ 		return steps
+ 	}
+ 	out := slices.Clone(steps)
+-	ttl := findTTL(ctx, remote, ipv6)
++	ttl := findTTL(ctx, remote, ipv6, route)
+ 	for i := range out {
+ 		if auto(out[i]) {
+ 			out[i].v = ttl
+diff --git a/transport/internet/dialmode_autottl_other.go b/transport/internet/dialmode_autottl_other.go
+index d501b1a7..8fa43955 100644
+--- a/transport/internet/dialmode_autottl_other.go
++++ b/transport/internet/dialmode_autottl_other.go
+@@ -7,6 +7,6 @@ import (
+ 	"net"
+ )
+ 
+-func resolveAutoTTL(_ context.Context, steps []dialStep, _ net.Addr, _ bool) []dialStep {
++func resolveAutoTTL(_ context.Context, steps []dialStep, _ net.Addr, _ bool, _ ...any) []dialStep {
+ 	return steps
+ }
+diff --git a/transport/internet/dialmode_autottl_test.go b/transport/internet/dialmode_autottl_test.go
+index 6a5291d5..bac86f05 100644
+--- a/transport/internet/dialmode_autottl_test.go
++++ b/transport/internet/dialmode_autottl_test.go
+@@ -4,6 +4,7 @@ package internet
+ 
+ import (
+ 	"context"
++	"net"
+ 	"sync"
+ 	"sync/atomic"
+ 	"testing"
+@@ -11,7 +12,7 @@ import (
+ )
+ 
+ func TestAutoTTL(t *testing.T) {
+-	for hops, want := range map[int]byte{1: 10, 2: 1, 12: 11, 40: 39, 50: 10} {
++	for hops, want := range map[int]byte{1: 10, 2: 10, 3: 1, 12: 10, 18: 16, 40: 38, 50: 10} {
+ 		if got := pickTTL(func(n int) bool { return n >= hops }); got != want {
+ 			t.Fatal(hops, got, want)
+ 		}
+@@ -24,6 +25,31 @@ func TestAutoTTL(t *testing.T) {
+ 	}
+ }
+ 
++func TestAutoTTLRouteContextUsesSourceWithoutReusingLocalPort(t *testing.T) {
++	remote := &net.TCPAddr{IP: net.ParseIP("203.0.113.9"), Port: 443}
++	local := &net.TCPAddr{IP: net.ParseIP("192.0.2.7"), Port: 43123}
++	base := autoTTLRoute{
++		local:   local,
++		sockopt: &SocketConfig{Mark: 0x1234, Interface: "rmnet_data0"},
++	}
++	localProbe, ok := autoTTLProbeLocalAddr(local).(*net.TCPAddr)
++	if !ok || !localProbe.IP.Equal(local.IP) || localProbe.Port != 0 {
++		t.Fatalf("probe local address = %#v; want source IP with an ephemeral port", localProbe)
++	}
++	if autoTTLRouteKey(remote, base) == autoTTLRouteKey(remote, autoTTLRoute{
++		local:   &net.TCPAddr{IP: net.ParseIP("192.0.2.8"), Port: 43124},
++		sockopt: base.sockopt,
++	}) {
++		t.Fatal("different source IPs shared an auto-TTL cache entry")
++	}
++	if autoTTLRouteKey(remote, base) == autoTTLRouteKey(remote, autoTTLRoute{
++		local:   local,
++		sockopt: &SocketConfig{Mark: 0x5678, Interface: "rmnet_data0"},
++	}) {
++		t.Fatal("different socket marks shared an auto-TTL cache entry")
++	}
++}
++
+ func TestAutoTTLShared(t *testing.T) {
+ 	var calls atomic.Int32
+ 	release := make(chan struct{})
+diff --git a/transport/internet/system_dialer.go b/transport/internet/system_dialer.go
+index c9aebd57..56cb3e8c 100644
+--- a/transport/internet/system_dialer.go
++++ b/transport/internet/system_dialer.go
+@@ -97,10 +97,15 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
+ 	}
+ 	ipv6 := false
+ 	var oob, ttl []dialStep
++	ControllersLock.Lock()
++	controllers := slices.Clone(Controllers)
++	ControllersLock.Unlock()
+ 	if dialOpts != nil && dest.Network == net.Network_TCP {
+ 		ipv6 = addrIsIPv6(conn.RemoteAddr())
+ 		oob, ttl = forFamily(dialOpts.oob, ipv6), forFamily(dialOpts.ttl, ipv6)
+-		ttl = resolveAutoTTL(ctx, ttl, conn.RemoteAddr(), ipv6)
++		ttl = resolveAutoTTL(ctx, ttl, conn.RemoteAddr(), ipv6, autoTTLRoute{
++			local: conn.LocalAddr(), sockopt: sockopt, controllers: controllers,
++		})
+ 	}
+ 
+ 	// TCP-Spoofing: fake ClientHello with a wrong sequence number, ahead of the first write.
+@@ -109,10 +114,11 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
+ 		if !ipv6 {
+ 			fakeTTL, _ = splitTCPSpoofingTTL(ttl, false)
+ 		}
+-		ControllersLock.Lock()
+-		controllers := slices.Clone(Controllers)
+-		ControllersLock.Unlock()
+-		sent, err := tcpspoofing.Inject(ctx, conn, dialOpts.tcpSpoofing, fakeTTL, controllers)
++		var rawRoute tcpspoofing.RouteConfig
++		if sockopt != nil {
++			rawRoute = tcpspoofing.RouteConfig{Mark: sockopt.Mark, Interface: sockopt.Interface}
++		}
++		sent, err := tcpspoofing.Inject(ctx, conn, dialOpts.tcpSpoofing, fakeTTL, controllers, rawRoute)
+ 		if err != nil {
+ 			conn.Close()
+ 			return nil, err
+@@ -129,9 +135,6 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
+ 		})
+ 	}
+ 	if dialOpts != nil && dialOpts.fakeSni != nil && dest.Network == net.Network_TCP {
+-		ControllersLock.Lock()
+-		controllers := slices.Clone(Controllers)
+-		ControllersLock.Unlock()
+ 		decoyConn, err := decoy.NewConn(conn, dialOpts.fakeSni, controllers)
+ 		if err != nil {
+ 			conn.Close()
+diff --git a/transport/internet/tcpspoofing/conn_linux.go b/transport/internet/tcpspoofing/conn_linux.go
+index 4c35bd28..f6f80315 100644
+--- a/transport/internet/tcpspoofing/conn_linux.go
++++ b/transport/internet/tcpspoofing/conn_linux.go
+@@ -258,6 +258,47 @@ func sender(controllers []Controller, remote string) (int, error) {
+ 	return fd, nil
+ }
+ 
++// applyRouteConfig temporarily gives the raw sender the connected socket's mark and device.
++// Restore even the helper's preconfigured bypass mark/device so one dial cannot affect the next.
++func applyRouteConfig(fd int, route RouteConfig) (func(), error) {
++	var oldMark int
++	var oldInterface string
++	markChanged, interfaceChanged := false, false
++	restore := func() {
++		if interfaceChanged {
++			_ = unix.SetsockoptString(fd, unix.SOL_SOCKET, unix.SO_BINDTODEVICE, oldInterface)
++		}
++		if markChanged {
++			_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_MARK, oldMark)
++		}
++	}
++	if route.Mark != 0 {
++		value, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_MARK)
++		if err != nil {
++			return nil, errors.New("TCP-Spoofing: failed to read raw socket mark").Base(err)
++		}
++		oldMark = value
++		if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_MARK, int(route.Mark)); err != nil {
++			return nil, errors.New("TCP-Spoofing: failed to apply connected socket mark to raw sender").Base(err)
++		}
++		markChanged = true
++	}
++	if route.Interface != "" {
++		value, err := unix.GetsockoptString(fd, unix.SOL_SOCKET, unix.SO_BINDTODEVICE)
++		if err != nil {
++			restore()
++			return nil, errors.New("TCP-Spoofing: failed to read raw socket device binding").Base(err)
++		}
++		oldInterface = value
++		if err := unix.SetsockoptString(fd, unix.SOL_SOCKET, unix.SO_BINDTODEVICE, route.Interface); err != nil {
++			restore()
++			return nil, errors.New("TCP-Spoofing: failed to apply connected socket device to raw sender").Base(err)
++		}
++		interfaceChanged = true
++	}
++	return restore, nil
++}
++
+ func stopSockets() {
+ 	lifecycleMu.Lock()
+ 	defer lifecycleMu.Unlock()
+@@ -308,7 +349,7 @@ func settle(conn net.Conn) time.Duration {
+ // Inject sends the fake ClientHello on a connection whose handshake just finished and that
+ // has not been written to yet. IPv6 connections are left as they are. The bool reports whether
+ // the raw packet was sent, so DialMode only consumes its TTL step when there was a fake packet.
+-func Inject(ctx context.Context, conn net.Conn, opt *Option, ttl byte, controllers []Controller) (bool, error) {
++func Inject(ctx context.Context, conn net.Conn, opt *Option, ttl byte, controllers []Controller, route RouteConfig) (bool, error) {
+ 	la, ok1 := conn.LocalAddr().(*gonet.TCPAddr)
+ 	ra, ok2 := conn.RemoteAddr().(*gonet.TCPAddr)
+ 	if !ok1 || !ok2 {
+@@ -342,6 +383,16 @@ func Inject(ctx context.Context, conn net.Conn, opt *Option, ttl byte, controlle
+ 	if err != nil {
+ 		return false, err
+ 	}
++	lifecycleMu.Lock()
++	if !active || senderFd != fd {
++		lifecycleMu.Unlock()
++		return false, errors.New("TCP-Spoofing: raw sender stopped before packet injection")
++	}
++	restoreRoute, err := applyRouteConfig(fd, route)
++	if err != nil {
++		lifecycleMu.Unlock()
++		return false, err
++	}
+ 	if ttl == 0 {
+ 		ttl = DefaultFakePacketTTL
+ 	}
+@@ -351,11 +402,14 @@ func Inject(ctx context.Context, conn net.Conn, opt *Option, ttl byte, controlle
+ 	pkt := buildPacket(src, dst, k.lport, k.rport, seq, sa.seq+1, fake, ttl, uint16(rand.Uint32()))
+ 	var to unix.SockaddrInet4
+ 	copy(to.Addr[:], dst)
+-	if err := unix.Sendto(fd, pkt, 0, &to); err != nil {
++	sendErr := unix.Sendto(fd, pkt, 0, &to)
++	restoreRoute()
++	lifecycleMu.Unlock()
++	if sendErr != nil {
+ 		fakePacketSendFailureDiagnostic.Do(func() {
+ 			errors.LogWarning(ctx, "TCP-Spoofing diagnostic: fake packet send failed")
+ 		})
+-		return false, errors.New("TCP-Spoofing: failed to send the fake ClientHello").Base(err)
++		return false, errors.New("TCP-Spoofing: failed to send the fake ClientHello").Base(sendErr)
+ 	}
+ 	fakePacketSentDiagnostic.Do(func() {
+ 		errors.LogInfo(ctx, "TCP-Spoofing diagnostic: fake packet send succeeded")
+diff --git a/transport/internet/tcpspoofing/conn_other.go b/transport/internet/tcpspoofing/conn_other.go
+index d17f1577..d58cb740 100644
+--- a/transport/internet/tcpspoofing/conn_other.go
++++ b/transport/internet/tcpspoofing/conn_other.go
+@@ -13,6 +13,6 @@ func Start() error {
+ 	return errors.New("TCP-Spoofing works only on Linux and Android")
+ }
+ 
+-func Inject(context.Context, net.Conn, *Option, byte, []Controller) (bool, error) {
++func Inject(context.Context, net.Conn, *Option, byte, []Controller, RouteConfig) (bool, error) {
+ 	return false, errors.New("TCP-Spoofing works only on Linux and Android")
+ }
+diff --git a/transport/internet/tcpspoofing/tcpspoofing.go b/transport/internet/tcpspoofing/tcpspoofing.go
+index 0af10641..2006bcff 100644
+--- a/transport/internet/tcpspoofing/tcpspoofing.go
++++ b/transport/internet/tcpspoofing/tcpspoofing.go
+@@ -14,6 +14,12 @@ import (
+ // socket from the VPN on Android).
+ type Controller = func(network, address string, c syscall.RawConn) error
+ 
++// RouteConfig carries the connected TCP socket's routing selectors to the raw fake packet.
++type RouteConfig struct {
++	Mark      int32
++	Interface string
++}
++
+ // Option is a parsed "TCP-Spoofing.<domain>" dialMode option.
+ type Option struct {
+ 	SNI string

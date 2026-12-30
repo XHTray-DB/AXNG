@@ -546,4 +546,7 @@
     <string name="action_more">نور</string>
     <string name="action_clear">پاکول</string>
     <string name="connection_connected_tv">وصل دی</string>
+    <string name="quick_settings_dial_mode_none">هېڅ</string>
+    <string name="quick_settings_tcp_auto_ttl_title">اتومات TTL وکاروئ</string>
+    <string name="quick_settings_tcp_auto_ttl_summary">د TCP-Spoofing جعلي پاکټ لپاره TTL ټاکي؛ د اصلي TLS اتصال TTL نه بدلوي.</string>
 </resources>

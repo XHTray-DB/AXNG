@@ -66,6 +66,11 @@ internal fun QuickDialModeField(
     onAddressResolved: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val noneCategoryLabel = stringResource(R.string.quick_settings_dial_mode_none)
+    val categoryOptions = DialModeQuickSettingsPresets.categories.map { categoryOption ->
+        if (categoryOption == DialModeQuickSettingsPresets.NONE) noneCategoryLabel else categoryOption
+    }
+    val selectedCategory = if (category == DialModeQuickSettingsPresets.NONE) noneCategoryLabel else category.orEmpty()
     var capabilitySnapshot by remember(context) {
         mutableStateOf(DialModeCapabilityCache.cached(context))
     }
@@ -99,6 +104,9 @@ internal fun QuickDialModeField(
 
     var tcpDomain by remember(profile, category) {
         mutableStateOf(DialModeQuickSettingsPresets.tcpDomainOption(value))
+    }
+    var tcpAutoTtl by remember(profile, category) {
+        mutableStateOf(DialModeQuickSettingsPresets.tcpAutoTtlEnabled(value) ?: true)
     }
     var domainProbeResults by remember(profile, category) {
         mutableStateOf(emptyList<TcpSpoofingProbeResult>())
@@ -185,9 +193,11 @@ internal fun QuickDialModeField(
     Column {
         FormDropdownField(
             label = "DialMode category",
-            value = category.orEmpty(),
-            options = DialModeQuickSettingsPresets.categories,
-            onValueChange = { onCategoryChange(it) },
+            value = selectedCategory,
+            options = categoryOptions,
+            onValueChange = { selected ->
+                onCategoryChange(if (selected == noneCategoryLabel) DialModeQuickSettingsPresets.NONE else selected)
+            },
             placeholder = "Choose a category",
         )
         DialModeCapabilitySummary(capabilitySnapshot)
@@ -265,13 +275,22 @@ internal fun QuickDialModeField(
             }
 
             DialModeQuickSettingsPresets.TCP_SPOOFING -> {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.quick_settings_tcp_auto_ttl_title),
+                    summary = stringResource(R.string.quick_settings_tcp_auto_ttl_summary),
+                    checked = tcpAutoTtl,
+                    onCheckedChange = { enabled ->
+                        tcpAutoTtl = enabled
+                        onValueChange(DialModeQuickSettingsPresets.tcpValue(tcpDomain, enabled))
+                    },
+                )
                 FormDropdownField(
                     label = "TCP-Spoofing hostname",
                     value = tcpDomain,
                     options = DialModeQuickSettingsPresets.tcpDomainOptions,
                     onValueChange = { selected ->
                         tcpDomain = selected
-                        onValueChange(DialModeQuickSettingsPresets.tcpValue(selected))
+                        onValueChange(DialModeQuickSettingsPresets.tcpValue(selected, tcpAutoTtl))
                     },
                     supportingText = "Shows IPv4/IPv6 addresses; the fastest available IP is saved. The hostname stays in DialMode.",
                 )
