@@ -1,0 +1,249 @@
+diff --git a/transport/internet/dialmode_tcpspoofing_ttl.go b/transport/internet/dialmode_tcpspoofing_ttl.go
+new file mode 100644
+index 00000000..7617a663
+--- /dev/null
++++ b/transport/internet/dialmode_tcpspoofing_ttl.go
+@@ -0,0 +1,20 @@
++package internet
++
++import "github.com/xtls/xray-core/transport/internet/tcpspoofing"
++
++// splitTCPSpoofingTTL chooses the raw fake packet's TTL from the first applicable DialMode
++// step. Once a raw packet was sent, that step is removed from the real stream's TTL sequence.
++// A passthrough step leaves the fake packet at its default TTL but still occupies its position.
++func splitTCPSpoofingTTL(steps []dialStep, sent bool) (byte, []dialStep) {
++	ttl := tcpspoofing.DefaultFakePacketTTL
++	if len(steps) == 0 {
++		return ttl, steps
++	}
++	if !steps[0].passthrough && steps[0].v != 0 {
++		ttl = steps[0].v
++	}
++	if sent {
++		return ttl, steps[1:]
++	}
++	return ttl, steps
++}
+diff --git a/transport/internet/dialmode_tcpspoofing_ttl_test.go b/transport/internet/dialmode_tcpspoofing_ttl_test.go
+new file mode 100644
+index 00000000..4ad753aa
+--- /dev/null
++++ b/transport/internet/dialmode_tcpspoofing_ttl_test.go
+@@ -0,0 +1,30 @@
++package internet
++
++import (
++	"testing"
++
++	"github.com/xtls/xray-core/transport/internet/tcpspoofing"
++)
++
++func TestTCPSpoofingTTLStepConsumption(t *testing.T) {
++	steps := []dialStep{{v: 10}, {v: 20}}
++	fakeTTL, stream := splitTCPSpoofingTTL(steps, false)
++	if fakeTTL != 10 || len(stream) != 2 || stream[0].v != 10 {
++		t.Fatalf("unsent fake packet changed TTL steps: fake=%d stream=%v", fakeTTL, stream)
++	}
++	fakeTTL, stream = splitTCPSpoofingTTL(steps, true)
++	if fakeTTL != 10 || len(stream) != 1 || stream[0].v != 20 {
++		t.Fatalf("sent fake packet did not consume first TTL: fake=%d stream=%v", fakeTTL, stream)
++	}
++
++	passthrough := []dialStep{{passthrough: true}, {v: 20}}
++	fakeTTL, stream = splitTCPSpoofingTTL(passthrough, true)
++	if fakeTTL != tcpspoofing.DefaultFakePacketTTL || len(stream) != 1 || stream[0].v != 20 {
++		t.Fatalf("passthrough step was not preserved for fake packet: fake=%d stream=%v", fakeTTL, stream)
++	}
++
++	fakeTTL, stream = splitTCPSpoofingTTL(nil, true)
++	if fakeTTL != tcpspoofing.DefaultFakePacketTTL || len(stream) != 0 {
++		t.Fatalf("empty TTL list = fake %d, stream %v", fakeTTL, stream)
++	}
++}
+diff --git a/transport/internet/system_dialer.go b/transport/internet/system_dialer.go
+index 21c79d0a..c9aebd57 100644
+--- a/transport/internet/system_dialer.go
++++ b/transport/internet/system_dialer.go
+@@ -95,16 +95,31 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
+ 		}
+ 		return conn, err
+ 	}
++	ipv6 := false
++	var oob, ttl []dialStep
++	if dialOpts != nil && dest.Network == net.Network_TCP {
++		ipv6 = addrIsIPv6(conn.RemoteAddr())
++		oob, ttl = forFamily(dialOpts.oob, ipv6), forFamily(dialOpts.ttl, ipv6)
++		ttl = resolveAutoTTL(ctx, ttl, conn.RemoteAddr(), ipv6)
++	}
+ 
+ 	// TCP-Spoofing: fake ClientHello with a wrong sequence number, ahead of the first write.
+ 	if rawTcpSpoof {
++		fakeTTL := tcpspoofing.DefaultFakePacketTTL
++		if !ipv6 {
++			fakeTTL, _ = splitTCPSpoofingTTL(ttl, false)
++		}
+ 		ControllersLock.Lock()
+ 		controllers := slices.Clone(Controllers)
+ 		ControllersLock.Unlock()
+-		if err := tcpspoofing.Inject(ctx, conn, dialOpts.tcpSpoofing, controllers); err != nil {
++		sent, err := tcpspoofing.Inject(ctx, conn, dialOpts.tcpSpoofing, fakeTTL, controllers)
++		if err != nil {
+ 			conn.Close()
+ 			return nil, err
+ 		}
++		if !ipv6 {
++			_, ttl = splitTCPSpoofingTTL(ttl, sent)
++		}
+ 	}
+ 
+ 	// Decoy222: a decoy ClientHello ahead of the first write, see package decoy.
+@@ -129,10 +144,7 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
+ 	// writes, through one final writer. TCP only; UDP is left as is, and at most one oob
+ 	// and one ttl option match a given family.
+ 	if dialOpts != nil && dest.Network == net.Network_TCP {
+-		ipv6 := addrIsIPv6(conn.RemoteAddr())
+-		oob, ttl := forFamily(dialOpts.oob, ipv6), forFamily(dialOpts.ttl, ipv6)
+ 		if len(oob) > 0 || len(ttl) > 0 {
+-			ttl = resolveAutoTTL(ctx, ttl, conn.RemoteAddr(), ipv6)
+ 			conn = newDialModeConn(conn, oob, ttl, ipv6)
+ 		}
+ 	}
+diff --git a/transport/internet/tcpspoofing/conn_linux.go b/transport/internet/tcpspoofing/conn_linux.go
+index 16604578..4c35bd28 100644
+--- a/transport/internet/tcpspoofing/conn_linux.go
++++ b/transport/internet/tcpspoofing/conn_linux.go
+@@ -306,15 +306,16 @@ func settle(conn net.Conn) time.Duration {
+ }
+ 
+ // Inject sends the fake ClientHello on a connection whose handshake just finished and that
+-// has not been written to yet. IPv6 connections are left as they are.
+-func Inject(ctx context.Context, conn net.Conn, opt *Option, controllers []Controller) error {
++// has not been written to yet. IPv6 connections are left as they are. The bool reports whether
++// the raw packet was sent, so DialMode only consumes its TTL step when there was a fake packet.
++func Inject(ctx context.Context, conn net.Conn, opt *Option, ttl byte, controllers []Controller) (bool, error) {
+ 	la, ok1 := conn.LocalAddr().(*gonet.TCPAddr)
+ 	ra, ok2 := conn.RemoteAddr().(*gonet.TCPAddr)
+ 	if !ok1 || !ok2 {
+ 		nonTCPAddressDiagnostic.Do(func() {
+ 			errors.LogWarning(ctx, "TCP-Spoofing diagnostic: TCP socket address unavailable; SYN-ACK lookup skipped")
+ 		})
+-		return nil
++		return false, nil
+ 	}
+ 	src, dst := la.IP.To4(), ra.IP.To4()
+ 	if src == nil || dst == nil {
+@@ -322,7 +323,7 @@ func Inject(ctx context.Context, conn net.Conn, opt *Option, controllers []Contr
+ 			errors.LogWarning(ctx, "TCP-Spoofing diagnostic: IPv6 connection; no raw SYN-ACK lookup or fake packet send attempted")
+ 		})
+ 		errors.LogWarning(ctx, "TCP-Spoofing: IPv6 is not supported, the connection is sent as it is")
+-		return nil
++		return false, nil
+ 	}
+ 	var k flowKey
+ 	copy(k.ip[:], dst)
+@@ -332,31 +333,34 @@ func Inject(ctx context.Context, conn net.Conn, opt *Option, controllers []Contr
+ 		synAckMissingDiagnostic.Do(func() {
+ 			errors.LogWarning(ctx, "TCP-Spoofing diagnostic: matching SYN-ACK not observed before timeout; fake packet send skipped")
+ 		})
+-		return nil
++		return false, nil
+ 	}
+ 	synAckObservedDiagnostic.Do(func() {
+ 		errors.LogInfo(ctx, "TCP-Spoofing diagnostic: matching SYN-ACK observed")
+ 	})
+ 	fd, err := sender(controllers, ra.String())
+ 	if err != nil {
+-		return err
++		return false, err
++	}
++	if ttl == 0 {
++		ttl = DefaultFakePacketTTL
+ 	}
+ 	fake := buildClientHello(opt.SNI)
+ 	// sa.ack is our ISN+1: the fake ends right before it, so the server sees it as old data
+ 	seq := sa.ack - uint32(len(fake))
+-	pkt := buildPacket(src, dst, k.lport, k.rport, seq, sa.seq+1, fake, uint16(rand.Uint32()))
++	pkt := buildPacket(src, dst, k.lport, k.rport, seq, sa.seq+1, fake, ttl, uint16(rand.Uint32()))
+ 	var to unix.SockaddrInet4
+ 	copy(to.Addr[:], dst)
+ 	if err := unix.Sendto(fd, pkt, 0, &to); err != nil {
+ 		fakePacketSendFailureDiagnostic.Do(func() {
+ 			errors.LogWarning(ctx, "TCP-Spoofing diagnostic: fake packet send failed")
+ 		})
+-		return errors.New("TCP-Spoofing: failed to send the fake ClientHello").Base(err)
++		return false, errors.New("TCP-Spoofing: failed to send the fake ClientHello").Base(err)
+ 	}
+ 	fakePacketSentDiagnostic.Do(func() {
+ 		errors.LogInfo(ctx, "TCP-Spoofing diagnostic: fake packet send succeeded")
+ 	})
+ 	// let the fake pass the DPI path (and the server's answer come back) before real data
+ 	time.Sleep(settle(conn))
+-	return nil
++	return true, nil
+ }
+diff --git a/transport/internet/tcpspoofing/conn_other.go b/transport/internet/tcpspoofing/conn_other.go
+index 1f0fa3c8..d17f1577 100644
+--- a/transport/internet/tcpspoofing/conn_other.go
++++ b/transport/internet/tcpspoofing/conn_other.go
+@@ -13,6 +13,6 @@ func Start() error {
+ 	return errors.New("TCP-Spoofing works only on Linux and Android")
+ }
+ 
+-func Inject(context.Context, net.Conn, *Option, []Controller) error {
+-	return errors.New("TCP-Spoofing works only on Linux and Android")
++func Inject(context.Context, net.Conn, *Option, byte, []Controller) (bool, error) {
++	return false, errors.New("TCP-Spoofing works only on Linux and Android")
+ }
+diff --git a/transport/internet/tcpspoofing/tcpspoofing.go b/transport/internet/tcpspoofing/tcpspoofing.go
+index da94eee4..0af10641 100644
+--- a/transport/internet/tcpspoofing/tcpspoofing.go
++++ b/transport/internet/tcpspoofing/tcpspoofing.go
+@@ -19,6 +19,9 @@ type Option struct {
+ 	SNI string
+ }
+ 
++// DefaultFakePacketTTL is used unless DialMode supplies a TTL for the raw fake packet.
++const DefaultFakePacketTTL byte = 64
++
+ // Parse reads the part of the dialMode after "TCP-Spoofing.": the fake SNI domain.
+ func Parse(spec string) (*Option, bool) {
+ 	spec = strings.ToLower(strings.TrimSpace(spec))
+@@ -85,14 +88,14 @@ func buildClientHello(sni string) []byte {
+ }
+ 
+ // buildPacket makes an IPv4+TCP (PSH|ACK) packet with correct checksums.
+-func buildPacket(src, dst []byte, sport, dport uint16, seq, ack uint32, payload []byte, ipid uint16) []byte {
++func buildPacket(src, dst []byte, sport, dport uint16, seq, ack uint32, payload []byte, ttl byte, ipid uint16) []byte {
+ 	total := 40 + len(payload)
+ 	p := make([]byte, total)
+ 	p[0] = 0x45
+ 	p[2], p[3] = byte(total>>8), byte(total)
+ 	p[4], p[5] = byte(ipid>>8), byte(ipid)
+ 	p[6] = 0x40 // DF
+-	p[8], p[9] = 64, 6
++	p[8], p[9] = ttl, 6
+ 	copy(p[12:16], src)
+ 	copy(p[16:20], dst)
+ 	c := checksum(p[:20], 0)
+diff --git a/transport/internet/tcpspoofing/tcpspoofing_ttl_test.go b/transport/internet/tcpspoofing/tcpspoofing_ttl_test.go
+new file mode 100644
+index 00000000..bd817431
+--- /dev/null
++++ b/transport/internet/tcpspoofing/tcpspoofing_ttl_test.go
+@@ -0,0 +1,16 @@
++package tcpspoofing
++
++import "testing"
++
++func TestBuildPacketUsesTTLWithoutReset(t *testing.T) {
++	packet := buildPacket([]byte{192, 0, 2, 1}, []byte{198, 51, 100, 2}, 12345, 443, 7, 9, []byte{0x16, 0x03, 0x01}, 10, 1)
++	if got := packet[8]; got != 10 {
++		t.Fatalf("IPv4 TTL = %d, want 10", got)
++	}
++	if got := checksum(packet[:20], 0); got != 0 {
++		t.Fatalf("IPv4 checksum after TTL update = %#x, want 0", got)
++	}
++	if got := packet[33]; got != 0x18 {
++		t.Fatalf("TCP flags = %#x, want PSH|ACK; fake packet must not send RST", got)
++	}
++}
