@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: v2.5.3 or v2.6.0 public release, or exact v2.5.4/v2.6.1/v2.6.2/v2.6.3 build-only test tags
+        description: v2.5.3 or v2.6.0 public release, or exact v2.5.4/v2.6.1/v2.6.2/v2.6.3/v2.6.4 build-only test tags
         required: true
         type: string
         default: v2.5.3
@@ -79,8 +79,10 @@ jobs:
             [[ "$SOURCE_COMMIT" == "1b254be5df1c83aaf2a4e744a8c554edd43e2205" ]] || { echo 'Build-only signing is pinned to v2.6.2 source 1b254be5df1c83aaf2a4e744a8c554edd43e2205'; exit 1; }
           elif [[ "$RELEASE_TAG" == "v2.6.3" ]]; then
             [[ "$SOURCE_COMMIT" == "c10303a542173e5b9b266bde8136fe973b396960" || "$SOURCE_COMMIT" == "e3efeb23e1d16cab9813f7f2fe070416418ed4ed" ]] || { echo 'Build-only signing is pinned to the diagnostic v2.6.3 source or this TCP-Spoofing TTL test commit'; exit 1; }
+          elif [[ "$RELEASE_TAG" == "v2.6.4" ]]; then
+            [[ "$SOURCE_COMMIT" == "d5b020cee1d2b9b03df3138d310c48e9d952a3ab" ]] || { echo 'Build-only signing is pinned to the exact v2.6.4 test source commit'; exit 1; }
           else
-            echo 'Build-only signing is limited to v2.5.3, v2.6.0 and the exact v2.5.4/v2.6.1/v2.6.2/v2.6.3 test builds'
+            echo 'Build-only signing is limited to v2.5.3, v2.6.0 and the exact v2.5.4/v2.6.1/v2.6.2/v2.6.3/v2.6.4 test builds'
             exit 1
           fi
         fi
@@ -339,7 +341,7 @@ jobs:
         java-version: '21'
 
     - name: Check Android signing secret presence only
-      if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && ((inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6') || (inputs.release_tag == 'v2.5.4' && inputs.source_commit == 'cb83ea6bdebad0b64a8c394bac470423be3acde3') || (inputs.release_tag == 'v2.6.0' && inputs.source_commit == '7297a882015b3e3cb90b3d9b15ef1d11cf9793d6') || (inputs.release_tag == 'v2.6.1' && inputs.source_commit == '2997674b79e497f2a42d7a9aecdabfaa619b503c') || (inputs.release_tag == 'v2.6.2' && inputs.source_commit == '1b254be5df1c83aaf2a4e744a8c554edd43e2205') || (inputs.release_tag == 'v2.6.3' && (inputs.source_commit == 'c10303a542173e5b9b266bde8136fe973b396960' || inputs.source_commit == 'e3efeb23e1d16cab9813f7f2fe070416418ed4ed')))) || (inputs.publish_release == true && inputs.sign_with_release_key == false && ((inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6') || (inputs.release_tag == 'v2.6.0' && inputs.source_commit == '7297a882015b3e3cb90b3d9b15ef1d11cf9793d6')))) }}
+      if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' && ((inputs.sign_with_release_key == true && inputs.publish_release == false && ((inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6') || (inputs.release_tag == 'v2.5.4' && inputs.source_commit == 'cb83ea6bdebad0b64a8c394bac470423be3acde3') || (inputs.release_tag == 'v2.6.0' && inputs.source_commit == '7297a882015b3e3cb90b3d9b15ef1d11cf9793d6') || (inputs.release_tag == 'v2.6.1' && inputs.source_commit == '2997674b79e497f2a42d7a9aecdabfaa619b503c') || (inputs.release_tag == 'v2.6.2' && inputs.source_commit == '1b254be5df1c83aaf2a4e744a8c554edd43e2205') || (inputs.release_tag == 'v2.6.3' && (inputs.source_commit == 'c10303a542173e5b9b266bde8136fe973b396960' || inputs.source_commit == 'e3efeb23e1d16cab9813f7f2fe070416418ed4ed')) || (inputs.release_tag == 'v2.6.4' && inputs.source_commit == 'd5b020cee1d2b9b03df3138d310c48e9d952a3ab'))) || (inputs.publish_release == true && inputs.sign_with_release_key == false && ((inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6') || (inputs.release_tag == 'v2.6.0' && inputs.source_commit == '7297a882015b3e3cb90b3d9b15ef1d11cf9793d6')))) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -399,7 +401,7 @@ jobs:
         fi
 
     - name: Sign build-only APKs with the original release key
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' && ((inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6') || (inputs.release_tag == 'v2.5.4' && inputs.source_commit == 'cb83ea6bdebad0b64a8c394bac470423be3acde3') || (inputs.release_tag == 'v2.6.0' && inputs.source_commit == '7297a882015b3e3cb90b3d9b15ef1d11cf9793d6') || (inputs.release_tag == 'v2.6.1' && inputs.source_commit == '2997674b79e497f2a42d7a9aecdabfaa619b503c') || (inputs.release_tag == 'v2.6.2' && inputs.source_commit == '1b254be5df1c83aaf2a4e744a8c554edd43e2205') || (inputs.release_tag == 'v2.6.3' && (inputs.source_commit == 'c10303a542173e5b9b266bde8136fe973b396960' || inputs.source_commit == 'e3efeb23e1d16cab9813f7f2fe070416418ed4ed'))) }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' && ((inputs.release_tag == 'v2.5.3' && inputs.source_commit == '349a863cb8916a85fe9cc4782f891df7a10f91b6') || (inputs.release_tag == 'v2.5.4' && inputs.source_commit == 'cb83ea6bdebad0b64a8c394bac470423be3acde3') || (inputs.release_tag == 'v2.6.0' && inputs.source_commit == '7297a882015b3e3cb90b3d9b15ef1d11cf9793d6') || (inputs.release_tag == 'v2.6.1' && inputs.source_commit == '2997674b79e497f2a42d7a9aecdabfaa619b503c') || (inputs.release_tag == 'v2.6.2' && inputs.source_commit == '1b254be5df1c83aaf2a4e744a8c554edd43e2205') || (inputs.release_tag == 'v2.6.3' && (inputs.source_commit == 'c10303a542173e5b9b266bde8136fe973b396960' || inputs.source_commit == 'e3efeb23e1d16cab9813f7f2fe070416418ed4ed')) || (inputs.release_tag == 'v2.6.4' && inputs.source_commit == 'd5b020cee1d2b9b03df3138d310c48e9d952a3ab')) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -504,6 +506,26 @@ jobs:
             exit 1
           }
           echo "Verified v2.6.3 versionCode 4000851 in $(basename "$APK")"
+        done
+
+    - name: Verify v2.6.4 build-only APK names and version
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == false && inputs.sign_with_release_key == true && inputs.release_tag == 'v2.6.4' && inputs.source_commit == 'd5b020cee1d2b9b03df3138d310c48e9d952a3ab' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' }}
+      run: |
+        set -euo pipefail
+        APK_DIR="$GITHUB_WORKSPACE/V2rayNG/app/build/outputs/apk"
+        AAPT="$ANDROID_HOME/build-tools/37.0.0/aapt"
+        mapfile -t APKS < <(find "$APK_DIR" -type f -path '*/release/*.apk' -name 'AXNG_2.6.4_*.apk' | sort)
+        [[ "${#APKS[@]}" -eq 5 ]] || { echo "Expected five v2.6.4 APKs, found ${#APKS[@]}"; exit 1; }
+        EXPECTED=$'AXNG_2.6.4_arm64-v8a.apk\nAXNG_2.6.4_armeabi-v7a.apk\nAXNG_2.6.4_universal.apk\nAXNG_2.6.4_x86.apk\nAXNG_2.6.4_x86_64.apk'
+        ACTUAL="$(printf '%s\n' "${APKS[@]##*/}" | sort)"
+        [[ "$ACTUAL" == "$EXPECTED" ]] || { printf 'Unexpected v2.6.4 APK set:\n%s\n' "$ACTUAL"; exit 1; }
+        for APK in "${APKS[@]}"; do
+          BADGING="$("$AAPT" dump badging "$APK" | head -n 1)"
+          [[ "$BADGING" == *"package: name='com.axng.app' versionCode='4000852' versionName='2.6.4'"* ]] || {
+            echo "Unexpected package version in $(basename "$APK"): $BADGING"
+            exit 1
+          }
+          echo "Verified v2.6.4 versionCode 4000852 in $(basename "$APK")"
         done
 
     - name: Verify original release certificate for public release APKs
