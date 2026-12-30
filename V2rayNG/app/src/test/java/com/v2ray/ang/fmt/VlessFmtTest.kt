@@ -30,6 +30,28 @@ class VlessFmtTest {
     }
 
     @Test
+    fun parseVlessLongFormTlsAliases() {
+        val uri = "vless://12345678-1234-1234-1234-1234567890ab@vless.example.com:443?type=ws&security=tls&fingerprint=chrome&echOutbound=https%3A%2F%2Fdns.example.com%2Fdns-query#LongForm"
+        val profile = VlessFmt.parse(uri)
+
+        assertNotNull(profile)
+        profile!!
+        assertEquals("chrome", profile.fingerPrint)
+        assertEquals("https://dns.example.com/dns-query", profile.echOutbound)
+        assertEquals("ws", profile.network)
+        assertEquals("tls", profile.security)
+    }
+
+    @Test
+    fun parseVlessTcpTransport() {
+        val uri = "vless://12345678-1234-1234-1234-1234567890ab@vless.example.com:443?type=tcp&security=tls&sni=vless.example.com#Tcp"
+        val profile = VlessFmt.parse(uri)
+
+        assertNotNull(profile)
+        assertEquals("tcp", profile!!.network)
+    }
+
+    @Test
     fun parseVlessWithoutQueryParamsReturnsNull() {
         val uri = "vless://12345678-1234-1234-1234-1234567890ab@vless.example.com:443"
         val profile = VlessFmt.parse(uri)

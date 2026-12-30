@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,6 +41,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -51,6 +53,7 @@ import com.v2ray.ang.firevpn.FireVpnHomeStatus
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.firevpn.isValidFireVpnDashboardAddress
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.root.RootManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
 import com.v2ray.ang.ui.mobile.compose.QRCodeDialog
@@ -80,6 +83,9 @@ fun MainScreen(
     val isLoading by mainViewModel.isLoading.collectAsStateWithLifecycle()
     val isRunning = uiState.isRunning
     val speed by mainViewModel.speed.collectAsStateWithLifecycle()
+    var mode by MmkvManager.rememberMmkvString(AppConfig.PREF_MODE, AppConfig.VPN)
+    var allowLanSharing by MmkvManager.rememberMmkvBool(AppConfig.PREF_ROOT_LAN_SHARING, false)
+    val modeValues = stringArrayResource(R.array.mode_value)
     var tab by rememberSaveable { mutableIntStateOf(MAIN_TAB_HOME) }
     var fireVpnState by remember(context) {
         mutableStateOf(FireVpnVpnService.readPersistedState(context))
@@ -251,11 +257,12 @@ fun MainScreen(
         pageCount = { groups.size.coerceAtLeast(1) }
     )
 
-    LaunchedEffect(groups, uiState.selectedGroupId) {
+    LaunchedEffect(groups, uiState.selectedGroupId, uiState.locateTarget?.groupId) {
         if (groups.isEmpty()) return@LaunchedEffect
         val selectedIndex = groups.indexOfFirst { it.id == uiState.selectedGroupId }
             .takeIf { it >= 0 } ?: 0
-        if (!pagerState.isScrollInProgress && pagerState.settledPage != selectedIndex) {
+        val locateRequested = uiState.locateTarget?.groupId == uiState.selectedGroupId
+        if ((!pagerState.isScrollInProgress || locateRequested) && pagerState.settledPage != selectedIndex) {
             pagerState.scrollToPage(selectedIndex)
         }
     }
@@ -509,6 +516,8 @@ fun MainScreen(
                         fireVpnTestReturned = fireVpnTestReturned,
                         fireVpnConnectRequested = fireVpnConnectRequested,
                         selectedEngine = selectedEngine,
+                        isVpnMode = mode == AppConfig.VPN,
+                        allowLanSharing = allowLanSharing,
                         onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
                         onSelectEngine = { engine ->
                             selectedEngine = engine
@@ -522,6 +531,32 @@ fun MainScreen(
                                 fireVpnConnectRequested = true
                             } else {
                                 onToggleConnection(selectedEngine)
+                            }
+                        },
+                        onToggleMode = {
+                            mode = if (mode == AppConfig.VPN) {
+                                modeValues.getOrNull(1) ?: "Proxy only"
+                            } else {
+                                AppConfig.VPN
+                            }
+                        },
+                        onToggleLanSharing = {
+                            if (allowLanSharing) {
+                                allowLanSharing = false
+                            } else if (RootManager.cachedRoot()) {
+                                allowLanSharing = true
+                            } else {
+                                scope.launch {
+                                    if (RootManager.refresh()) {
+                                        allowLanSharing = true
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.main_home_root_required),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
                             }
                         },
                         onTest = {

@@ -87,7 +87,7 @@ open class FmtBase {
             else -> false
         }
         config.sni = queryParam["sni"]
-        config.fingerPrint = queryParam["fp"]
+        config.fingerPrint = queryParam["fp"]?.nullIfBlank() ?: queryParam["fingerprint"]?.nullIfBlank()
         config.alpn = queryParam["alpn"]
         config.echConfigList = queryParam["ech"]
         config.verifyPeerCertByName = queryParam["vcn"]
@@ -95,7 +95,7 @@ open class FmtBase {
         config.cipherSuites = queryParam["cs"]?.nullIfBlank()
         config.curvePreferences = queryParam["cv"]?.nullIfBlank()
         config.sessionResumption = queryParam["sr"]?.let { it == "1" || it.equals("true", true) }?.takeIf { it }
-        config.echOutbound = queryParam["eo"]?.nullIfBlank()
+        config.echOutbound = queryParam["eo"]?.nullIfBlank() ?: queryParam["echOutbound"]?.nullIfBlank()
         config.targetStrategy = queryParam["ts"]?.nullIfBlank()
         config.publicKey = queryParam["pbk"]
         config.shortId = queryParam["sid"]

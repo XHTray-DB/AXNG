@@ -446,10 +446,16 @@ private fun ServerListItem(
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions
 ) {
-    val tcpResult = if (row.tcpTestDelayMillis == 0L) "—"
-    else stringResource(R.string.server_test_delay_value, row.tcpTestDelayMillis)
-    val realResult = if (row.testDelayMillis == 0L) "—"
-    else stringResource(R.string.server_test_delay_value, row.testDelayMillis)
+    val tcpResult = when {
+        row.tcpTestDelayMillis < 0L -> stringResource(R.string.server_test_failed)
+        row.tcpTestDelayMillis == 0L -> "—"
+        else -> stringResource(R.string.server_test_delay_value, row.tcpTestDelayMillis)
+    }
+    val realResult = when {
+        row.testDelayMillis < 0L -> stringResource(R.string.server_test_failed)
+        row.testDelayMillis == 0L -> "—"
+        else -> stringResource(R.string.server_test_delay_value, row.testDelayMillis)
+    }
     val selectedStateDescription = if (isSelected || isMultiSelected) {
         stringResource(R.string.acc_selected_server)
     } else {

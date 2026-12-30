@@ -438,6 +438,11 @@
     <string name="connection_test_testing_count">Testing %d configs…</string>
     <string name="connection_test_available">Connection succeeded in %1$s</string>
     <string name="server_test_delay_value">%1$d ms</string>
+    <string name="server_test_failed">Failed</string>
+    <string name="main_home_lan_access">LAN access</string>
+    <string name="main_home_enabled">On</string>
+    <string name="main_home_disabled">Off</string>
+    <string name="main_home_root_required">Root access is required for LAN sharing.</string>
     <string name="connection_test_error">Connection test failed: %s</string>
     <string name="connection_test_fail">Internet unavailable</string>
     <string name="connection_test_error_status_code">Error code: #%d</string>

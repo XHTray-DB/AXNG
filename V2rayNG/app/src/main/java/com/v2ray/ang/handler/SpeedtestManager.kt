@@ -8,11 +8,29 @@ import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import java.io.IOException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.UnknownHostException
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 object SpeedtestManager {
+
+    private val tcpingDnsExecutor = ThreadPoolExecutor(
+        4,
+        8,
+        30L,
+        TimeUnit.SECONDS,
+        ArrayBlockingQueue(128),
+        ThreadFactory { runnable -> Thread(runnable, "AXNG-TCPing-DNS").apply { isDaemon = true } },
+        ThreadPoolExecutor.AbortPolicy()
+    )
 
     data class RemoteEndpointInfo(
         val country: String?,
@@ -29,29 +47,53 @@ object SpeedtestManager {
      * @return The connection time in milliseconds, or -1 if the connection failed.
      */
     fun socketConnectTime(url: String, port: Int, timeoutMs: Int = 1500): Long {
-        var socket: Socket? = null
-        val start = System.currentTimeMillis()
+        if (url.isBlank() || port !in 1..65535 || timeoutMs <= 0) return -1
 
+        val startNanos = System.nanoTime()
+        val deadlineNanos = startNanos + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
+        var resolveFuture: java.util.concurrent.Future<Array<InetAddress>>? = null
         try {
-            socket = Socket()
-            socket.connect(InetSocketAddress(url, port), timeoutMs)
-
-            return System.currentTimeMillis() - start
-        } catch (e: UnknownHostException) {
-            LogUtil.e(AppConfig.TAG, "Unknown host: $url", e)
-        } catch (e: IOException) {
-            LogUtil.e(AppConfig.TAG, "socketConnectTime IOException: ${e.message}")
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to establish socket connection to $url:$port", e)
-        } finally {
-            socket?.let { s ->
+            resolveFuture = tcpingDnsExecutor.submit<Array<InetAddress>> { InetAddress.getAllByName(url) }
+            val addresses = resolveFuture.get(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            var lastConnectError: IOException? = null
+            for (address in addresses) {
+                val remainingNanos = deadlineNanos - System.nanoTime()
+                if (remainingNanos <= 0L) return -1
+                val remainingMs = TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceAtLeast(1L).toInt()
+                val socket = Socket()
                 try {
-                    if (!s.isClosed) {
-                        s.close()
+                    socket.connect(InetSocketAddress(address, port), remainingMs)
+                    return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos).coerceAtLeast(1L)
+                } catch (e: IOException) {
+                    lastConnectError = e
+                } finally {
+                    try {
+                        socket.close()
+                    } catch (_: IOException) {
                     }
-                } catch (closeEx: IOException) {
                 }
             }
+            lastConnectError?.let { LogUtil.e(AppConfig.TAG, "socketConnectTime IOException: ${it.message}") }
+        } catch (e: TimeoutException) {
+            resolveFuture?.cancel(true)
+            tcpingDnsExecutor.purge()
+            LogUtil.w(AppConfig.TAG, "TCPing DNS resolution exceeded ${timeoutMs}ms")
+        } catch (e: ExecutionException) {
+            val cause = e.cause
+            if (cause is UnknownHostException) {
+                LogUtil.e(AppConfig.TAG, "Unknown host: $url", cause)
+            } else {
+                LogUtil.e(AppConfig.TAG, "TCPing address resolution failed", cause ?: e)
+            }
+        } catch (e: InterruptedException) {
+            resolveFuture?.cancel(true)
+            tcpingDnsExecutor.purge()
+            Thread.currentThread().interrupt()
+            LogUtil.w(AppConfig.TAG, "TCPing address resolution interrupted")
+        } catch (e: RejectedExecutionException) {
+            LogUtil.w(AppConfig.TAG, "TCPing DNS queue is full")
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Failed to establish socket connection to $url:$port", e)
         }
         return -1
     }

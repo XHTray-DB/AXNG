@@ -63,7 +63,7 @@ object SettingsManager {
      * @param type The routing preset type.
      * @return A mutable list of RulesetItem.
      */
-    private fun getPresetRoutingRulesets(context: Context, type: RoutingType = RoutingType.WHITE): MutableList<RulesetItem>? {
+    private fun getPresetRoutingRulesets(context: Context, type: RoutingType = RoutingType.WHITE_IRAN): MutableList<RulesetItem>? {
         val assets = Utils.readTextFromAssets(context, type.fileName)
         if (TextUtils.isEmpty(assets)) {
             return null
@@ -389,9 +389,15 @@ object SettingsManager {
         return if (second) {
             AppConfig.DELAY_TEST_URL2
         } else {
-            MmkvManager.decodeSettingsString(AppConfig.PREF_DELAY_TEST_URL)
-                ?: AppConfig.DELAY_TEST_URL
+            resolveDelayTestUrl(
+                MmkvManager.decodeSettingsString(AppConfig.PREF_DELAY_TEST_URL),
+                AppConfig.DELAY_TEST_URL
+            )
         }
+    }
+
+    internal fun resolveDelayTestUrl(configured: String?, fallback: String): String {
+        return configured?.trim()?.takeIf { it.isNotEmpty() } ?: fallback
     }
 
     /**

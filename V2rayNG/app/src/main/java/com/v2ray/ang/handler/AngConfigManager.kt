@@ -73,7 +73,7 @@ object AngConfigManager {
                 return -1
             }
 
-            Utils.setClipboard(context, conf)
+            if (!Utils.setClipboard(context, conf)) return -1
 
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to share config to clipboard", e)
@@ -91,19 +91,12 @@ object AngConfigManager {
      */
     fun shareNonCustomConfigsToClipboard(context: Context, serverList: List<String>): Int {
         try {
-            val sb = StringBuilder()
-            for (guid in serverList) {
-                val url = shareConfig(guid)
-                if (TextUtils.isEmpty(url)) {
-                    continue
-                }
-                sb.append(url)
-                sb.appendLine()
+            val configs = serverList.mapNotNull { guid ->
+                shareConfig(guid).takeIf { it.isNotBlank() }
             }
-            if (sb.count() > 0) {
-                Utils.setClipboard(context, sb.toString())
-            }
-            return sb.lines().count() - 1
+            if (configs.isEmpty()) return 0
+            val clipboardText = configs.joinToString(separator = "\n", postfix = "\n")
+            return if (Utils.setClipboard(context, clipboardText)) configs.size else -1
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to share non-custom configs to clipboard", e)
             return -1
@@ -142,7 +135,7 @@ object AngConfigManager {
             if (guid == null) return -1
             val result = CoreConfigManager.getV2rayConfig(context, guid)
             if (result.status) {
-                Utils.setClipboard(context, result.content)
+                if (!Utils.setClipboard(context, result.content)) return -1
             } else {
                 return -1
             }
@@ -163,7 +156,7 @@ object AngConfigManager {
         try {
             val config = MmkvManager.decodeServerConfig(guid) ?: return ""
 
-            return config.configType.protocolScheme + when (config.configType) {
+            val uri = when (config.configType) {
                 EConfigType.VMESS -> VmessFmt.toUri(config)
                 EConfigType.SHADOWSOCKS -> ShadowsocksFmt.toUri(config)
                 EConfigType.SOCKS -> SocksFmt.toUri(config)
@@ -175,6 +168,7 @@ object AngConfigManager {
                 EConfigType.AETHER -> AetherFmt.toUri(config)
                 else -> ""
             }
+            return if (uri.isBlank()) "" else config.configType.protocolScheme + uri
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to share config for GUID: $guid", e)
             return ""

@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,15 +79,22 @@ internal fun MainHome(
     fireVpnTestReturned: Boolean,
     fireVpnConnectRequested: Boolean,
     selectedEngine: MainConnectionEngine,
+    isVpnMode: Boolean,
+    allowLanSharing: Boolean,
     onSelectServer: (String) -> Unit,
     onSelectEngine: (MainConnectionEngine) -> Unit,
     onToggle: () -> Unit,
+    onToggleMode: () -> Unit,
+    onToggleLanSharing: () -> Unit,
     onTest: () -> Unit,
     onOpenServers: () -> Unit,
     onOpenFireVpnServers: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
+    val modeLabels = stringArrayResource(R.array.mode_entries)
+    val modeLabel = modeLabels.getOrNull(if (isVpnMode) 0 else 1)
+        ?: if (isVpnMode) "VPN" else "Proxy only"
     val profile = serverList.firstOrNull { it.guid == selectedGuid }?.profile
         ?: selectedGuid?.let { MmkvManager.decodeServerConfig(it) }
     val xrayCacheGuid = activeXrayGuid ?: selectedGuid
@@ -203,6 +211,84 @@ internal fun MainHome(
             onSelectServer = onSelectServer,
             onOpenServers = if (displayEngine == MainConnectionEngine.XRAY) onOpenServers else onOpenFireVpnServers,
             onTest = onTest,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MainHomeQuickSetting(
+                title = stringResource(R.string.title_mode),
+                value = modeLabel,
+                checked = isVpnMode,
+                onClick = onToggleMode,
+                modifier = Modifier.weight(1f)
+            )
+            MainHomeQuickSetting(
+                title = stringResource(R.string.main_home_lan_access),
+                value = stringResource(if (allowLanSharing) R.string.main_home_enabled else R.string.main_home_disabled),
+                checked = allowLanSharing,
+                onClick = onToggleLanSharing,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MainHomeQuickSetting(
+    title: String,
+    value: String,
+    checked: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = modifier
+            .heightIn(min = 54.dp)
+            .clip(shape)
+            .background(
+                if (checked) colors.primary.copy(alpha = 0.12f)
+                else colors.surfaceVariant.copy(alpha = 0.55f)
+            )
+            .border(
+                width = 1.dp,
+                color = if (checked) colors.primary.copy(alpha = 0.42f) else colors.outline.copy(alpha = 0.24f),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .padding(start = 8.dp)
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(if (checked) colors.primary else colors.outline)
         )
     }
 }
