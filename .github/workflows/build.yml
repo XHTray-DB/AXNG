@@ -73,15 +73,6 @@ jobs:
           exit 1
         fi
 
-    - name: Checkout pinned FireVPN upstream
-      uses: actions/checkout@v7
-      with:
-        repository: armanlife/arman-vpn-client
-        ref: dd90ff99e4e2aa3006154ef12a37e58cc0629689
-        path: FireVPN-upstream
-        persist-credentials: false
-        submodules: false
-
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
       with:
@@ -161,10 +152,9 @@ jobs:
       run: |
         cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
 
-    - name: Build and stage FireVPN's isolated Hev library
+    - name: Build and stage FireVPN's separate Hev JNI library from AXNG source
       run: |
-        test "$(git -C FireVPN-upstream rev-parse HEAD)" = "dd90ff99e4e2aa3006154ef12a37e58cc0629689"
-        test -f FireVPN-upstream/LICENSE
+        test "$(git -C hev-socks5-tunnel rev-parse HEAD)" = "75dbc1e9ace6c70d3d1b94df7c283efe1de7effc"
         bash compile-firevpn-hev.sh
         mkdir -p V2rayNG/app/libs
         cp -a libs-firevpn/. V2rayNG/app/libs/
@@ -198,13 +188,14 @@ jobs:
       run: |
         set -euo pipefail
         test -f firevpn/firevpn.go
-        test "$(git -C FireVPN-upstream rev-parse HEAD)" = "dd90ff99e4e2aa3006154ef12a37e58cc0629689"
-        grep -Fx 'module github.com/armanlife/arman-vpn-client/core' FireVPN-upstream/core/go.mod
+        test -f firevpn/core/LICENSE
+        grep -F 'dd90ff99e4e2aa3006154ef12a37e58cc0629689' firevpn/core/INTEGRATION.md
+        grep -Fx 'module github.com/XHTray-DB/AXNG/firevpn/core' firevpn/core/go.mod
         cp firevpn/firevpn.go AndroidLibXrayLite/firevpn.go
         cd AndroidLibXrayLite
-        go mod edit -require=github.com/armanlife/arman-vpn-client/core@v0.0.0
-        go mod edit -replace=github.com/armanlife/arman-vpn-client/core=../FireVPN-upstream/core
-        grep -F 'github.com/armanlife/arman-vpn-client/core' go.mod
+        go mod edit -require=github.com/XHTray-DB/AXNG/firevpn/core@v0.0.0
+        go mod edit -replace=github.com/XHTray-DB/AXNG/firevpn/core=../firevpn/core
+        grep -F 'github.com/XHTray-DB/AXNG/firevpn/core' go.mod
 
     - name: Build libv2ray from my core
       run: |
@@ -213,11 +204,11 @@ jobs:
         echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VER" > /dev/null
         export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VER
         cd AndroidLibXrayLite
-        go install golang.org/x/mobile/cmd/gomobile@latest
+        go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260908204917-8b95e45f8d3e
         export PATH=$PATH:$(go env GOPATH)/bin
         gomobile init
         go mod tidy -v
-        go list -m -f '{{.Dir}}' github.com/armanlife/arman-vpn-client/core | grep -F "$GITHUB_WORKSPACE/FireVPN-upstream/core"
+        go list -m -f '{{.Dir}}' github.com/XHTray-DB/AXNG/firevpn/core | grep -F "$GITHUB_WORKSPACE/firevpn/core"
         for ARCH in arm64 amd64 arm 386; do
           echo "Checking android/$ARCH"
           GOOS=android GOARCH=$ARCH go list -m -json -tags=android all >/dev/null || exit 1

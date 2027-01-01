@@ -2,26 +2,31 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-UPSTREAM="$ROOT/FireVPN-upstream/app/android/hev-socks5-tunnel"
-REV="$(git -C "$ROOT/FireVPN-upstream" rev-parse HEAD)"
+HEV_SOURCE="$ROOT/hev-socks5-tunnel"
+REV="$(git -C "$HEV_SOURCE" rev-parse HEAD)"
+EXPECTED_REV="75dbc1e9ace6c70d3d1b94df7c283efe1de7effc"
 ABIS="armeabi-v7a arm64-v8a x86 x86_64"
 
 if [[ -z "${NDK_HOME:-}" || ! -x "$NDK_HOME/ndk-build" ]]; then
   echo "NDK_HOME must point to an installed Android NDK" >&2
   exit 1
 fi
-if [[ ! -f "$UPSTREAM/Android.mk" ]]; then
-  echo "Pinned FireVPN Hev source is missing: $UPSTREAM" >&2
+if [[ ! -f "$HEV_SOURCE/Android.mk" ]]; then
+  echo "AXNG Hev source is missing: $HEV_SOURCE" >&2
+  exit 1
+fi
+if [[ "$REV" != "$EXPECTED_REV" ]]; then
+  echo "Unexpected AXNG Hev source revision: $REV (expected $EXPECTED_REV)" >&2
   exit 1
 fi
 
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 mkdir -p "$TMPDIR/jni/hev-socks5-tunnel"
-cp -R "$UPSTREAM/." "$TMPDIR/jni/hev-socks5-tunnel/"
+cp -R "$HEV_SOURCE/." "$TMPDIR/jni/hev-socks5-tunnel/"
 
-# Keep both module names distinct from AXNG's Hev build. Only the shared
-# library is requested by APP_MODULES; no upstream executable is packaged.
+# Build a separate JNI library from AXNG's pinned source so its registration
+# targets FireVPN's class, not Xray's TProxyService. No executable is packaged.
 sed -i \
   -e 's/LOCAL_MODULE := hev-socks5-tunnel$/LOCAL_MODULE := firevpn-hev-socks5-tunnel/' \
   -e 's/LOCAL_MODULE := hev-socks5-tunnel-bin$/LOCAL_MODULE := firevpn-hev-socks5-tunnel-bin/' \
@@ -41,7 +46,7 @@ printf 'include $(call all-subdir-makefiles)\n' > "$TMPDIR/jni/Android.mk"
   REV_ID="$REV"
 
 OUT="$ROOT/libs-firevpn"
-rm -rf "$OUT"
+mkdir -p "$OUT"
 for ABI in $ABIS; do
   SOURCE="$TMPDIR/libs/$ABI/libfirevpn-hev-socks5-tunnel.so"
   test -s "$SOURCE"

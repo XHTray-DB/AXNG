@@ -18,4 +18,31 @@ class ExitIpDisplayTest {
         assertEquals("", exitIpForDisplay(isRunning = true, candidate = "proxy.example.net"))
         assertEquals("", exitIpForDisplay(isRunning = true, candidate = "not-an-ip"))
     }
+
+    @Test
+    fun prefersIpv6AndFallsBackToIpv4() {
+        assertEquals(
+            "2001:4860:4860::8888",
+            preferredExitIp(ipv4 = "203.0.113.7", ipv6 = " 2001:4860:4860::8888 "),
+        )
+        assertEquals("203.0.113.7", preferredExitIp(ipv4 = "203.0.113.7", ipv6 = null))
+        assertEquals("203.0.113.7", preferredExitIp(ipv4 = "203.0.113.7", ipv6 = "bad-ip"))
+        assertEquals("", preferredExitIp(ipv4 = "not-an-ip", ipv6 = "also-not-an-ip"))
+    }
+
+    @Test
+    fun preferredIpIsOnlyShownForAnActiveConnection() {
+        assertEquals(
+            "2001:4860:4860::8888",
+            exitIpForDisplay(
+                isRunning = true,
+                ipv4 = "203.0.113.7",
+                ipv6 = "2001:4860:4860::8888",
+            ),
+        )
+        assertEquals(
+            "",
+            exitIpForDisplay(isRunning = false, ipv4 = "203.0.113.7", ipv6 = "2001:4860:4860::8888"),
+        )
+    }
 }

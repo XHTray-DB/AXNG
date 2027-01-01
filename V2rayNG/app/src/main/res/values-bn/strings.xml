@@ -595,6 +595,23 @@
     <string name="sub_info_open_page">সাবস্ক্রিপশন তথ্যের পাতা খুলুন</string>
     <string name="sub_info_unlimited">সীমাহীন</string>
 
+    <string name="main_home_select_xray_server">Xray সার্ভার নির্বাচন করুন</string>
+    <string name="main_home_open_firevpn_servers">FireVPN সার্ভার সেটিংস খুলুন</string>
+    <string name="main_home_all_servers">সব সার্ভার</string>
+    <string name="main_home_latency">বিলম্ব</string>
+    <string name="main_home_ip">IP</string>
+    <string name="main_home_tap_to_test">পরীক্ষা করতে ট্যাপ করুন</string>
+    <string name="main_home_testing">পরীক্ষা চলছে…</string>
+    <string name="main_home_failed">ব্যর্থ হয়েছে</string>
+    <string name="main_home_checking">যাচাই চলছে…</string>
+    <string name="main_home_no_server_selected">কোনো সার্ভার নির্বাচিত নয়</string>
+    <string name="main_home_connect">সংযোগ করুন</string>
+    <string name="main_home_connecting">সংযোগ হচ্ছে…</string>
+    <string name="main_home_disconnect">সংযোগ বিচ্ছিন্ন করুন</string>
+    <string name="main_home_switch_to">%1$s-এ যান</string>
+    <string name="main_home_xray_starting">Xray চালু হচ্ছে…</string>
+    <string name="main_home_firevpn_starting">FireVPN চালু হচ্ছে…</string>
+
     <string name="action_exit">প্রস্থান</string>
     <string name="action_back">ফিরে যান</string>
     <string name="action_more">আরও</string>

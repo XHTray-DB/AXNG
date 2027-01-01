@@ -41,9 +41,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.firevpn.FireVpnConnectionMode
 import com.v2ray.ang.firevpn.FireVpnDashboardApi
+import com.v2ray.ang.firevpn.FireVpnDashboardSnapshot
 import com.v2ray.ang.firevpn.FireVpnHomeStatus
 import com.v2ray.ang.firevpn.FireVpnVpnService
+import com.v2ray.ang.firevpn.fireVpnDashboardShouldLoadSnapshot
 import com.v2ray.ang.firevpn.isValidFireVpnDashboardAddress
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.dto.entities.ProfileItem
@@ -65,11 +68,12 @@ fun MainScreen(
     onAction: (MainAction) -> Unit,
     onNavigate: (MainDestination) -> Unit,
     onFireVpnPrepare: () -> Unit,
-    onFireVpnConnect: () -> Unit,
+    onFireVpnConnect: (FireVpnConnectionMode) -> Unit,
     onFireVpnDisconnect: () -> Unit,
     onToggleConnection: (MainConnectionEngine) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val groups = uiState.groups
     val isLoading by mainViewModel.isLoading.collectAsStateWithLifecycle()
@@ -82,6 +86,10 @@ fun MainScreen(
     var fireVpnAddress by remember(context) {
         mutableStateOf(FireVpnVpnService.readPersistedDashboardAddress(context))
     }
+    var fireVpnDashboardSnapshot by remember(context) { mutableStateOf<FireVpnDashboardSnapshot?>(null) }
+    var fireVpnSnapshotLoading by remember(context) { mutableStateOf(false) }
+    var fireVpnLocationApplying by remember(context) { mutableStateOf(false) }
+    var fireVpnLocationError by remember(context) { mutableStateOf("") }
     var fireVpnHomeStatus by remember(context) { mutableStateOf<FireVpnHomeStatus?>(null) }
     var fireVpnTestRunning by remember(context) { mutableStateOf(false) }
     var fireVpnTestFailed by remember(context) { mutableStateOf(false) }
@@ -89,6 +97,7 @@ fun MainScreen(
     var selectedEngine by rememberSaveable {
         mutableStateOf(mainConnectionEngineFromPreference(MmkvManager.decodeSettingsString(AppConfig.PREF_CONNECTION_ENGINE)))
     }
+    var fireVpnVirtualGroupSelected by rememberSaveable { mutableStateOf(false) }
     var fireVpnConnectRequested by remember { mutableStateOf(false) }
     var showWelcome by remember {
         mutableStateOf(!MmkvManager.decodeSettingsBool("pref_axng_welcome_seen"))
@@ -98,6 +107,10 @@ fun MainScreen(
     val doubleColumnDisplay = uiState.doubleColumnDisplay
     val confirmRemove = uiState.confirmRemove
     val shareQRCodeBitmap = uiState.shareQRCodeBitmap
+    val selectedGroupServersFlow = remember(uiState.selectedGroupId, mainViewModel) {
+        mainViewModel.serversForGroup(uiState.selectedGroupId)
+    }
+    val selectedGroupServers by selectedGroupServersFlow.collectAsStateWithLifecycle()
 
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
@@ -140,6 +153,62 @@ fun MainScreen(
         onDispose { context.unregisterReceiver(receiver) }
     }
 
+    suspend fun refreshFireVpnDashboardSnapshot(): FireVpnDashboardSnapshot? {
+        val requestedAddress = fireVpnAddress
+        if (!fireVpnDashboardShouldLoadSnapshot(requestedAddress, fireVpnState)) return null
+        fireVpnSnapshotLoading = true
+        try {
+            val loaded = withContext(Dispatchers.IO) {
+                FireVpnDashboardApi(context, requestedAddress).loadSnapshot()
+            }
+            if (fireVpnAddress == requestedAddress && fireVpnDashboardShouldLoadSnapshot(requestedAddress, fireVpnState)) {
+                fireVpnDashboardSnapshot = loaded
+                return loaded
+            }
+        } catch (exception: Exception) {
+            if (fireVpnAddress == requestedAddress) {
+                fireVpnLocationError = exception.message ?: "FireVPN locations could not be loaded."
+            }
+        } finally {
+            if (fireVpnAddress == requestedAddress) fireVpnSnapshotLoading = false
+        }
+        return null
+    }
+
+    fun selectFireVpnLocation(country: String) {
+        if (fireVpnDashboardSnapshot?.activeAccountReady != true ||
+            !fireVpnDashboardShouldLoadSnapshot(fireVpnAddress, fireVpnState) || fireVpnLocationApplying
+        ) return
+        val requestedAddress = fireVpnAddress
+        fireVpnLocationApplying = true
+        fireVpnLocationError = ""
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { FireVpnDashboardApi(context, requestedAddress).setLocation(country) }
+                if (fireVpnAddress == requestedAddress) refreshFireVpnDashboardSnapshot()
+            } catch (exception: Exception) {
+                fireVpnLocationError = exception.message ?: "The selected location could not be saved."
+            } finally {
+                fireVpnLocationApplying = false
+            }
+        }
+    }
+
+    LaunchedEffect(fireVpnState, fireVpnAddress) {
+        if (fireVpnDashboardShouldLoadSnapshot(fireVpnAddress, fireVpnState)) {
+            refreshFireVpnDashboardSnapshot()
+        } else if (fireVpnAddress.isBlank() || fireVpnState in setOf(
+                FireVpnVpnService.STATE_STOPPED,
+                FireVpnVpnService.STATE_STARTING,
+            )
+        ) {
+            fireVpnDashboardSnapshot = null
+            fireVpnLocationError = ""
+        }
+    }
+
+    val fireVpnGroupVisible = fireVpnDashboardSnapshot?.activeAccountReady == true
+
     LaunchedEffect(fireVpnState, fireVpnAddress, tab) {
         if (fireVpnState != FireVpnVpnService.STATE_CONNECTED ||
             !isValidFireVpnDashboardAddress(fireVpnAddress)
@@ -175,7 +244,6 @@ fun MainScreen(
 
     val isDarkTheme = LocalDarkTheme.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
     fun requestFireVpnConnectionTest(force: Boolean = false) {
         if (fireVpnState != FireVpnVpnService.STATE_CONNECTED || fireVpnTestRunning ||
             (!force && fireVpnTestReturned)
@@ -232,19 +300,23 @@ fun MainScreen(
 
     val pagerState = rememberPagerState(
         initialPage = 0,
-        pageCount = { groups.size.coerceAtLeast(1) }
+        pageCount = { (groups.size + if (fireVpnGroupVisible) 1 else 0).coerceAtLeast(1) },
     )
 
-    LaunchedEffect(groups, uiState.selectedGroupId) {
-        if (groups.isEmpty()) return@LaunchedEffect
-        val selectedIndex = groups.indexOfFirst { it.id == uiState.selectedGroupId }
-            .takeIf { it >= 0 } ?: 0
-        if (!pagerState.isScrollInProgress && pagerState.settledPage != selectedIndex) {
-            pagerState.scrollToPage(selectedIndex)
+    LaunchedEffect(groups, uiState.selectedGroupId, fireVpnGroupVisible, fireVpnVirtualGroupSelected) {
+        val targetIndex = if (fireVpnVirtualGroupSelected && fireVpnGroupVisible) {
+            groups.size
+        } else {
+            groups.indexOfFirst { it.id == uiState.selectedGroupId }.takeIf { it >= 0 } ?: 0
         }
+        if (!pagerState.isScrollInProgress && pagerState.settledPage != targetIndex) {
+            pagerState.scrollToPage(targetIndex)
+        }
+        if (!fireVpnGroupVisible && fireVpnVirtualGroupSelected) fireVpnVirtualGroupSelected = false
     }
 
     val latestGroups by rememberUpdatedState(groups)
+    val latestFireVpnGroupVisible by rememberUpdatedState(fireVpnGroupVisible)
     // Height of the floating connection bar, so the server lists can scroll clear of it.
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
 
@@ -253,8 +325,15 @@ fun MainScreen(
             .distinctUntilChanged()
             .collect { page ->
                 val currentGroups = latestGroups
-                if (page in currentGroups.indices) {
+                if (latestFireVpnGroupVisible && page == currentGroups.size) {
+                    fireVpnVirtualGroupSelected = true
+                    selectedEngine = MainConnectionEngine.FIREVPN
+                    MmkvManager.encodeSettings(AppConfig.PREF_CONNECTION_ENGINE, selectedEngine.preferenceValue)
+                } else if (page in currentGroups.indices) {
+                    fireVpnVirtualGroupSelected = false
                     onAction(MainAction.SelectGroup(currentGroups[page].id))
+                    selectedEngine = MainConnectionEngine.XRAY
+                    MmkvManager.encodeSettings(AppConfig.PREF_CONNECTION_ENGINE, selectedEngine.preferenceValue)
                 }
             }
     }
@@ -341,7 +420,7 @@ fun MainScreen(
                             MainMoreMenuAction.UpdateSubscriptions -> onAction(MainAction.UpdateSubscriptions)
                             MainMoreMenuAction.UpdateSubscriptionsMore -> showSubscriptionUpdateDialog = true
                         }
-                    }
+                    },
                 )
             },
             floatingActionButton = {},
@@ -350,7 +429,7 @@ fun MainScreen(
             val bottomBarHeight = with(LocalDensity.current) { bottomBarHeightPx.toDp() }
 
             Box(Modifier.fillMaxSize()) {
-                if (tab == MAIN_TAB_SERVERS && groups.isNotEmpty()) {
+                if (tab == MAIN_TAB_SERVERS && (groups.isNotEmpty() || fireVpnGroupVisible)) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -361,13 +440,21 @@ fun MainScreen(
                                 end = innerPadding.calculateEndPadding(layoutDirection)
                             )
                     ) {
-                        if (groups.size > 1) {
+                        if (groups.size > 1 || fireVpnGroupVisible) {
                             GroupTabBar(
                                 groups = groups,
-                                selectedTabIndex = pagerState.currentPage.coerceIn(0, groups.lastIndex),
+                                selectedTabIndex = pagerState.currentPage,
                                 mainViewModel = mainViewModel,
+                                fireVpnGroupVisible = fireVpnGroupVisible,
                                 onTabClick = { targetIndex ->
                                     scope.launch {
+                                        if (targetIndex == groups.size && fireVpnGroupVisible) {
+                                            fireVpnVirtualGroupSelected = true
+                                            selectedEngine = MainConnectionEngine.FIREVPN
+                                            MmkvManager.encodeSettings(AppConfig.PREF_CONNECTION_ENGINE, selectedEngine.preferenceValue)
+                                        } else {
+                                            fireVpnVirtualGroupSelected = false
+                                        }
                                         pagerState.navigateToPageOptimized(
                                             targetPage = targetIndex,
                                             animateAdjacentPage = true
@@ -384,31 +471,42 @@ fun MainScreen(
                             beyondViewportPageCount = 1,
                             key = { page -> groups.getOrNull(page)?.id ?: "group-page-$page" }
                         ) { page ->
-                            val group = groups.getOrNull(page) ?: return@HorizontalPager
-
-                            GroupPagerPage(
-                                groupId = group.id,
-                                mainViewModel = mainViewModel,
-                                selectedGuid = selectedGuid,
-                                locateTarget = uiState.locateTarget,
-                                doubleColumnDisplay = doubleColumnDisplay,
-                                searchQuery = searchQuery,
-                                onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
-                                onEditServer = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) },
-                                onShareServer = { guid, profile ->
-                                    shareTarget = Triple(guid, profile, false)
-                                },
-                                onMoreServer = { guid, profile ->
-                                    shareTarget = Triple(guid, profile, true)
-                                },
-                                onRemoveServer = removeServer,
-                                contentPadding = PaddingValues(
-                                    start = 0.dp,
-                                    top = 0.dp,
-                                    end = 0.dp,
-                                    bottom = bottomBarHeight + 8.dp
+                            if (fireVpnGroupVisible && page == groups.size) {
+                                FireVpnLocationsGroup(
+                                    snapshot = fireVpnDashboardSnapshot,
+                                    isLoading = fireVpnSnapshotLoading,
+                                    isApplyingLocation = fireVpnLocationApplying,
+                                    error = fireVpnLocationError,
+                                    contentPadding = PaddingValues(bottom = bottomBarHeight + 8.dp),
+                                    onRetry = { scope.launch { refreshFireVpnDashboardSnapshot() } },
+                                    onSelectLocation = ::selectFireVpnLocation,
                                 )
-                            )
+                            } else {
+                                val group = groups.getOrNull(page) ?: return@HorizontalPager
+                                GroupPagerPage(
+                                    groupId = group.id,
+                                    mainViewModel = mainViewModel,
+                                    selectedGuid = selectedGuid,
+                                    locateTarget = uiState.locateTarget,
+                                    doubleColumnDisplay = doubleColumnDisplay,
+                                    searchQuery = searchQuery,
+                                    onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
+                                    onEditServer = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) },
+                                    onShareServer = { guid, profile ->
+                                        shareTarget = Triple(guid, profile, false)
+                                    },
+                                    onMoreServer = { guid, profile ->
+                                        shareTarget = Triple(guid, profile, true)
+                                    },
+                                    onRemoveServer = removeServer,
+                                    contentPadding = PaddingValues(
+                                        start = 0.dp,
+                                        top = 0.dp,
+                                        end = 0.dp,
+                                        bottom = bottomBarHeight + 8.dp
+                                    )
+                                )
+                            }
                         }
                     }
                 }
@@ -418,6 +516,7 @@ fun MainScreen(
                         isStartingConnection = uiState.isStartingConnection,
                         hasXrayConnectionTest = uiState.hasConnectionTest,
                         selectedGuid = selectedGuid,
+                        serverList = selectedGroupServers,
                         displayText = displayText,
                         upBytesPerSec = speed.up,
                         downBytesPerSec = speed.down,
@@ -429,10 +528,7 @@ fun MainScreen(
                         fireVpnTestReturned = fireVpnTestReturned,
                         fireVpnConnectRequested = fireVpnConnectRequested,
                         selectedEngine = selectedEngine,
-                        onSelectEngine = { engine ->
-                            selectedEngine = engine
-                            MmkvManager.encodeSettings(AppConfig.PREF_CONNECTION_ENGINE, engine.preferenceValue)
-                        },
+                        onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
                         onToggle = onToggle@{
                             if (uiState.isStartingConnection) return@onToggle
                             if (selectedEngine == MainConnectionEngine.FIREVPN &&
@@ -461,7 +557,17 @@ fun MainScreen(
                             }
                             tab = if (activeEngine == MainConnectionEngine.XRAY) MAIN_TAB_SERVERS else MAIN_TAB_FIREVPN
                         },
-                        onProClick = { onNavigate(MainDestination.About) },
+                        onOpenFireVpnGroup = {
+                            if (fireVpnGroupVisible) {
+                                fireVpnVirtualGroupSelected = true
+                                selectedEngine = MainConnectionEngine.FIREVPN
+                                MmkvManager.encodeSettings(AppConfig.PREF_CONNECTION_ENGINE, selectedEngine.preferenceValue)
+                                tab = MAIN_TAB_SERVERS
+                                scope.launch { pagerState.navigateToPageOptimized(groups.size, animateAdjacentPage = true) }
+                            } else {
+                                tab = MAIN_TAB_FIREVPN
+                            }
+                        },
                         modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
                     )
                 }
@@ -477,6 +583,16 @@ fun MainScreen(
                         bottomInset = bottomBarHeight,
                         connectRequest = fireVpnConnectRequested,
                         onConnectRequestConsumed = { fireVpnConnectRequested = false },
+                        onOpenLocations = {
+                            if (fireVpnGroupVisible) {
+                                fireVpnVirtualGroupSelected = true
+                                selectedEngine = MainConnectionEngine.FIREVPN
+                                MmkvManager.encodeSettings(AppConfig.PREF_CONNECTION_ENGINE, selectedEngine.preferenceValue)
+                                tab = MAIN_TAB_SERVERS
+                                scope.launch { pagerState.navigateToPageOptimized(groups.size, animateAdjacentPage = true) }
+                            }
+                        },
+                        onSnapshotChanged = { fireVpnDashboardSnapshot = it },
                         onBringIntoView = { tab = MAIN_TAB_FIREVPN },
                         onReturnHome = { tab = MAIN_TAB_HOME },
                         modifier = if (isFireVpnVisible) {

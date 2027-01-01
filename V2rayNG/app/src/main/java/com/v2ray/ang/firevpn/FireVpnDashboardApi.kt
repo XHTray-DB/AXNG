@@ -72,6 +72,9 @@ internal data class FireVpnAccount(
     val quotaResetAtMillis: Long?,
 )
 
+internal fun fireVpnHasActiveReadyAccount(accounts: Iterable<FireVpnAccount>): Boolean =
+    accounts.any { it.active && it.enabled && it.status == "ready" }
+
 internal data class FireVpnSignInState(
     val id: String,
     val email: String,
@@ -317,7 +320,7 @@ internal data class FireVpnDashboardSnapshot(
             (enabledAccountCount > 0 && accountsNeedingSignIn == enabledAccountCount)
 
     val activeAccountReady: Boolean
-        get() = accounts.any { it.active && it.enabled && it.status == "ready" }
+        get() = fireVpnHasActiveReadyAccount(accounts)
 
     val exitInfo: FireVpnExitInfo
         get() = FireVpnExitInfo(exitIpv4, exitIpv6, exitCountryCode, exitCountryName)

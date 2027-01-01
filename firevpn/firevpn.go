@@ -3,7 +3,7 @@
 // a second libgojni.so that could conflict with Xray in the daemon process.
 package libv2ray
 
-import firemobile "github.com/armanlife/arman-vpn-client/core/mobile"
+import firemobile "github.com/XHTray-DB/AXNG/firevpn/core/mobile"
 
 // StartFirevpn starts the FireVPN daemon with its data isolated in dataDir.
 func StartFirevpn(dataDir string, on bool) error {

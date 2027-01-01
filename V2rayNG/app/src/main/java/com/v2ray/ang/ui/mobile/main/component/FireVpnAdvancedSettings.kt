@@ -1,5 +1,10 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import android.Manifest
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +31,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import android.content.pm.PackageManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.AppInfo
 import com.v2ray.ang.firevpn.FireVpnDashboardApi
+import com.v2ray.ang.firevpn.fireVpnProxyListenerIsLoopback
 import com.v2ray.ang.firevpn.FireVpnDestinationTest
 import com.v2ray.ang.firevpn.FireVpnNativeSettings
 import com.v2ray.ang.firevpn.FireVpnRelayTest
@@ -57,6 +67,7 @@ import com.v2ray.ang.util.AppManagerUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.Inet4Address
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,17 +79,38 @@ internal fun FireVpnLocalProxyCard(
     isConnected: Boolean,
     onSave: (Map<List<String>, Any?>) -> Unit,
 ) {
+    val context = LocalContext.current
     var portText by remember(settings.proxyListen) { mutableStateOf(fireVpnListenPort(settings.proxyListen).toString()) }
     var username by remember(settings.proxyUsername) { mutableStateOf(settings.proxyUsername) }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    val shared = !fireVpnListenIsLoopback(settings.proxyListen)
+    val shared = !fireVpnProxyListenerIsLoopback(settings.proxyListen)
     val hasCompleteLogin = settings.proxyUsername.isNotBlank() && settings.proxyHasPassword
+    val localNetworkPermissionGranted = Build.VERSION.SDK_INT < 37 ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+    var pendingSharedListener by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val shouldEnable = pendingSharedListener
+        pendingSharedListener = false
+        if (shouldEnable) {
+            if (granted && hasCompleteLogin && !isBusy && !isConnected) {
+                onSave(mapOf(listOf("proxy", "listen") to fireVpnFormatListen("0.0.0.0", fireVpnListenPort(settings.proxyListen))))
+                message = "LAN sharing enabled with password protection."
+            } else if (!granted) {
+                message = "Local network access was not granted; the listener was not changed."
+            } else if (!hasCompleteLogin) {
+                message = "Save both a username and password before enabling LAN sharing."
+            }
+        }
+    }
+    val localIpv4 = remember(context, shared, settings.proxyListen) {
+        if (shared) fireVpnLocalIpv4Address(context) else null
+    }
 
     FireVpnAdvancedCard {
         Text("Local proxy", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
         Text(
-            "Optional SOCKS5 access for apps that use a local proxy. This does not replace the Android VPN tunnel.",
+            "SOCKS5 access for apps on this phone or, with protected LAN sharing, other devices. This listener is independent of VPN-tunnel and proxy-only modes.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
@@ -110,19 +142,54 @@ internal fun FireVpnLocalProxyCard(
             enabled = !isBusy && !isConnected,
             onSelect = { selection ->
                 val port = fireVpnListenPort(settings.proxyListen)
-                if (selection == "shared" && !hasCompleteLogin) {
-                    message = "Set both a username and password before listening on all interfaces."
-                } else {
-                    val host = if (selection == "shared") "0.0.0.0" else "127.0.0.1"
-                    onSave(mapOf(listOf("proxy", "listen") to fireVpnFormatListen(host, port)))
-                    message = if (selection == "shared") "Listener set to all interfaces." else "Listener restricted to this device."
+                when {
+                    selection == "shared" && !hasCompleteLogin -> {
+                        message = "Save both a username and password before listening on all interfaces."
+                    }
+                    selection == "shared" && Build.VERSION.SDK_INT >= 37 && !localNetworkPermissionGranted -> {
+                        pendingSharedListener = true
+                        permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                    }
+                    else -> {
+                        val host = if (selection == "shared") "0.0.0.0" else "127.0.0.1"
+                        onSave(mapOf(listOf("proxy", "listen") to fireVpnFormatListen(host, port)))
+                        message = if (selection == "shared") "LAN sharing enabled with password protection." else "Listener restricted to this device."
+                    }
                 }
             },
         )
         if (shared && !hasCompleteLogin) {
             Text(
-                "Security: this address is not loopback. Set both login fields or switch to This device only.",
+                "Security: this listener is on all interfaces. Save both a username and password before connecting, or switch to This device only.",
                 color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (shared && Build.VERSION.SDK_INT >= 37 && !localNetworkPermissionGranted) {
+            Text(
+                "Android local-network access is required before other devices can reach this proxy.",
+                color = MaterialTheme.colorScheme.tertiary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(
+                onClick = {
+                    pendingSharedListener = true
+                    permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                },
+                enabled = !isBusy && !isConnected && hasCompleteLogin,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Allow local-network access") }
+        }
+        if (shared && hasCompleteLogin && (Build.VERSION.SDK_INT < 37 || localNetworkPermissionGranted)) {
+            Text(
+                localIpv4?.let { "LAN SOCKS5 endpoint: $it:${fireVpnListenPort(settings.proxyListen)}" }
+                    ?: "LAN SOCKS5 endpoint is unavailable until this phone joins a local network.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Use the endpoint with the saved proxy username and password. Only share it with devices you trust.",
+                color = MaterialTheme.colorScheme.tertiary,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -779,10 +846,27 @@ private fun fireVpnListenHost(listen: String): String {
 }
 
 private fun fireVpnListenIsLoopback(listen: String): Boolean =
-    fireVpnListenHost(listen).lowercase(Locale.ROOT) in setOf("127.0.0.1", "localhost", "::1")
+    fireVpnProxyListenerIsLoopback(listen)
 
 private fun fireVpnFormatListen(host: String, port: Int): String =
     if (host.contains(':')) "[$host]:$port" else "$host:$port"
+
+private fun fireVpnLocalIpv4Address(context: Context): String? = runCatching {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    connectivity.allNetworks.asSequence()
+        .filter { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@filter false
+            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        }
+        .mapNotNull { network -> connectivity.getLinkProperties(network) }
+        .flatMap { it.linkAddresses.asSequence() }
+        .mapNotNull { it.address as? Inet4Address }
+        .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress && it.isSiteLocalAddress }
+        ?.hostAddress
+}.getOrNull()
 
 private fun formatFireVpnLocalDate(millis: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(millis))

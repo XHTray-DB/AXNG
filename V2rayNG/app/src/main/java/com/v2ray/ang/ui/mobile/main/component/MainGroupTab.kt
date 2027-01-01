@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.entities.ServersCache
+import com.v2ray.ang.R
 import com.v2ray.ang.vm.MainViewModel
 import kotlinx.coroutines.flow.StateFlow
 
@@ -69,9 +71,11 @@ fun GroupTabBar(
     selectedTabIndex: Int,
     mainViewModel: MainViewModel,
     onTabClick: (Int) -> Unit,
+    fireVpnGroupVisible: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val selectedIndex = selectedTabIndex.coerceIn(0, groups.lastIndex)
+    val tabCount = groups.size + if (fireVpnGroupVisible) 1 else 0
+    val selectedIndex = selectedTabIndex.coerceIn(0, (tabCount - 1).coerceAtLeast(0))
     val colors = MaterialTheme.colorScheme
     // The plain surface color equals the screen background in dark mode, so the bar needs its own tone there.
     val dark = colors.surface.luminance() < 0.5f
@@ -85,31 +89,77 @@ fun GroupTabBar(
         border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = if (dark) 0.6f else 0.35f)),
         shadowElevation = 3.dp
     ) {
-        BoxWithConstraints {
-            val barPaddingPx = with(LocalDensity.current) { TAB_BAR_PADDING.roundToPx() }
-            val availablePx = constraints.maxWidth - 2 * barPaddingPx
-            Row(
-                Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(TAB_BAR_PADDING)
-            ) {
-                EqualOrNaturalTabsLayout(availablePx = availablePx) {
-                    groups.forEachIndexed { index, group ->
-                        key(group.id) {
-                            val serverFlow = remember(group.id, mainViewModel) {
-                                mainViewModel.serversForGroup(group.id)
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
+            BoxWithConstraints {
+                val barPaddingPx = with(LocalDensity.current) { TAB_BAR_PADDING.roundToPx() }
+                val availablePx = constraints.maxWidth - 2 * barPaddingPx
+                Row(
+                    Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(TAB_BAR_PADDING)
+                ) {
+                    EqualOrNaturalTabsLayout(availablePx = availablePx) {
+                        groups.forEachIndexed { index, group ->
+                            key(group.id) {
+                                val serverFlow = remember(group.id, mainViewModel) {
+                                    mainViewModel.serversForGroup(group.id)
+                                }
+                                GroupTabItem(
+                                    group = group,
+                                    selected = index == selectedIndex,
+                                    serverFlow = serverFlow,
+                                    onClick = { onTabClick(index) }
+                                )
                             }
-                            GroupTabItem(
-                                group = group,
-                                selected = index == selectedIndex,
-                                serverFlow = serverFlow,
-                                onClick = { onTabClick(index) }
-                            )
+                        }
+                        if (fireVpnGroupVisible) {
+                            key("firevpn-fixed-group") {
+                                FireVpnGroupTabItem(
+                                    selected = selectedIndex == groups.size,
+                                    onClick = { onTabClick(groups.size) },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FireVpnGroupTabItem(selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val bringIntoView = remember { BringIntoViewRequester() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val marginPx = with(LocalDensity.current) { SELECTED_TAB_MARGIN.toPx() }
+
+    LaunchedEffect(selected, size) {
+        if (selected && size != IntSize.Zero) {
+            bringIntoView.bringIntoView(Rect(-marginPx, 0f, size.width + marginPx, size.height.toFloat()))
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .bringIntoViewRequester(bringIntoView)
+            .onSizeChanged { size = it }
+            .clip(CircleShape)
+            .background(if (selected) colors.secondary.copy(alpha = 0.14f) else Color.Transparent)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.main_firevpn_group_title),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = if (selected) colors.secondary else colors.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

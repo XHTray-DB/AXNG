@@ -3,6 +3,10 @@ package com.v2ray.ang.ui.mobile.main.component
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,12 +37,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
+import com.v2ray.ang.dto.entities.ServersCache
 import com.v2ray.ang.firevpn.FireVpnHomeStatus
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.firevpn.fireVpnCountryFlag
@@ -57,6 +65,7 @@ internal fun MainHome(
     isStartingConnection: Boolean,
     hasXrayConnectionTest: Boolean,
     selectedGuid: String?,
+    serverList: List<ServersCache>,
     displayText: String,
     upBytesPerSec: Long,
     downBytesPerSec: Long,
@@ -68,15 +77,16 @@ internal fun MainHome(
     fireVpnTestReturned: Boolean,
     fireVpnConnectRequested: Boolean,
     selectedEngine: MainConnectionEngine,
-    onSelectEngine: (MainConnectionEngine) -> Unit,
+    onSelectServer: (String) -> Unit,
     onToggle: () -> Unit,
     onTest: () -> Unit,
     onOpenServers: () -> Unit,
-    onProClick: () -> Unit = {},
+    onOpenFireVpnGroup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
-    val profile = remember(selectedGuid) { selectedGuid?.let { MmkvManager.decodeServerConfig(it) } }
+    val profile = serverList.firstOrNull { it.guid == selectedGuid }?.profile
+        ?: remember(selectedGuid) { selectedGuid?.let { MmkvManager.decodeServerConfig(it) } }
     val storedDelay = remember(selectedGuid, displayText) {
         selectedGuid?.let { MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis } ?: 0L
     }
@@ -126,7 +136,7 @@ internal fun MainHome(
                 exitInfo = withContext(Dispatchers.IO) {
                     runCatching { SpeedtestManager.getRemoteIPInfo() }.getOrNull()
                 }
-                delay(10_000)
+                delay(30_000)
             }
         }
     }
@@ -135,25 +145,10 @@ internal fun MainHome(
     } else {
         fireVpnCountryFlag(exitInfo?.country)
     }
-    val fireVpnIpv4 = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
-        fireVpnHomeStatus?.exitInfo?.ipv4?.takeIf(Utils::isPureIpAddress).orEmpty()
-    } else {
-        ""
-    }
-    val fireVpnIpv6 = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
-        fireVpnHomeStatus?.exitInfo?.ipv6?.takeIf(Utils::isPureIpAddress).orEmpty()
-    } else {
-        ""
-    }
-    val fireVpnCountryText = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
-        listOf(flag, fireVpnHomeStatus?.exitInfo?.countryName.orEmpty())
-            .filter(String::isNotBlank)
-            .joinToString(" ")
-            .ifBlank { "Checking…" }
-    } else {
-        "—"
-    }
-    val ipText = exitIpForDisplay(xrayActive, exitInfo?.ipAddress)
+    val fireVpnExitIp = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) {
+        preferredExitIp(fireVpnHomeStatus?.exitInfo?.ipv4, fireVpnHomeStatus?.exitInfo?.ipv6)
+    } else ""
+    val ipText = exitIpForDisplay(xrayActive, exitInfo?.ipv4, exitInfo?.ipv6 ?: exitInfo?.ipAddress)
     // Measure the Xray connection once after it comes up; never test through the wrong engine.
     LaunchedEffect(xrayActive) {
         if (xrayActive) {
@@ -162,21 +157,20 @@ internal fun MainHome(
         }
     }
     val serverName = if (displayEngine == MainConnectionEngine.XRAY) {
-        profile?.remarks.orEmpty().ifEmpty { "No server selected" }
+        profile?.remarks.orEmpty().ifEmpty { stringResource(R.string.main_home_no_server_selected) }
     } else {
         "FireVPN"
     }
     val homeStatusText = when {
-        isStartingConnection -> "Xray is starting…"
-        fireVpnConnectRequested -> "FireVPN is starting…"
+        isStartingConnection -> stringResource(R.string.main_home_xray_starting)
+        fireVpnConnectRequested -> stringResource(R.string.main_home_firevpn_starting)
         else -> mainConnectionStatusText(isRunning, fireVpnState, selectedEngine, displayText)
     }
-    val cardShape = RoundedCornerShape(24.dp)
     val actionLabel = when {
-        orbState == MainConnectOrbState.CONNECTING -> "Connecting…"
-        activeEngine == null -> "Connect"
-        activeEngine == selectedEngine -> "Disconnect"
-        else -> "Switch to ${selectedEngine.label}"
+        orbState == MainConnectOrbState.CONNECTING -> stringResource(R.string.main_home_connecting)
+        activeEngine == null -> stringResource(R.string.main_home_connect)
+        activeEngine == selectedEngine -> stringResource(R.string.main_home_disconnect)
+        else -> stringResource(R.string.main_home_switch_to, selectedEngine.label)
     }
 
     Column(
@@ -184,19 +178,11 @@ internal fun MainHome(
             .fillMaxSize()
             .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = bottomInset + 8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            MainStatusHeader(isRunning = activeEngine != null, modifier = Modifier.weight(1f))
-            ProBadge(onClick = onProClick)
-        }
-        Spacer(Modifier.height(10.dp))
         MainSpeedCards(
             upBytesPerSec = speedRates.upBytesPerSec,
             downBytesPerSec = speedRates.downBytesPerSec
         )
+        Spacer(Modifier.height(8.dp))
 
         BoxWithConstraints(
             modifier = Modifier
@@ -204,26 +190,13 @@ internal fun MainHome(
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            val orbSize = minOf(maxWidth, maxHeight, 320.dp)
+            val orbSize = minOf(maxWidth, maxHeight, 360.dp)
             MainConnectOrb(
                 state = orbState,
                 onToggle = onToggle,
                 actionLabel = actionLabel,
                 modifier = Modifier.size(orbSize)
             )
-        }
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = "Connect using",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
-            )
-            MainEngineSelector(selected = selectedEngine, onSelect = onSelectEngine)
         }
 
         Text(
@@ -241,136 +214,204 @@ internal fun MainHome(
         )
         Spacer(Modifier.height(8.dp))
 
-        Column(
+        MainHomeServerSwitcher(
+            engine = displayEngine,
+            serverName = serverName,
+            flag = flag,
+            servers = serverList,
+            selectedGuid = selectedGuid,
+            xrayDelayMs = delayMs,
+            xrayExitIp = ipText,
+            fireVpnState = fireVpnState,
+            fireVpnStatus = fireVpnHomeStatus,
+            fireVpnTestRunning = fireVpnTestRunning,
+            fireVpnTestFailed = fireVpnTestFailed,
+            fireVpnTestReturned = fireVpnTestReturned,
+            fireVpnExitIp = fireVpnExitIp,
+            isConnected = activeEngine == displayEngine,
+            onSelectServer = onSelectServer,
+            onOpenServers = if (displayEngine == MainConnectionEngine.XRAY) onOpenServers else onOpenFireVpnGroup,
+            onTest = onTest,
+        )
+    }
+}
+
+@Composable
+private fun MainHomeServerSwitcher(
+    engine: MainConnectionEngine,
+    serverName: String,
+    flag: String,
+    servers: List<ServersCache>,
+    selectedGuid: String?,
+    xrayDelayMs: Long,
+    xrayExitIp: String,
+    fireVpnState: String,
+    fireVpnStatus: FireVpnHomeStatus?,
+    fireVpnTestRunning: Boolean,
+    fireVpnTestFailed: Boolean,
+    fireVpnTestReturned: Boolean,
+    fireVpnExitIp: String,
+    isConnected: Boolean,
+    onSelectServer: (String) -> Unit,
+    onOpenServers: () -> Unit,
+    onTest: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    var menuExpanded by remember(engine) { mutableStateOf(false) }
+    val accent by animateColorAsState(
+        targetValue = if (engine == MainConnectionEngine.XRAY) colors.primary else colors.secondary,
+        animationSpec = tween(durationMillis = 360),
+        label = "home-server-switcher-accent",
+    )
+    val connectionTest = fireVpnStatus?.lastConnectionTest.takeIf { fireVpnTestReturned }
+    val latencyText = if (engine == MainConnectionEngine.XRAY) {
+        if (xrayDelayMs > 0L) "$xrayDelayMs ms" else "—"
+    } else {
+        when {
+            fireVpnTestRunning -> stringResource(R.string.main_home_testing)
+            fireVpnTestFailed || connectionTest?.ok == false -> stringResource(R.string.main_home_failed)
+            connectionTest?.ok == true -> "${connectionTest.totalMs} ms"
+            fireVpnState == FireVpnVpnService.STATE_CONNECTED -> stringResource(R.string.main_home_tap_to_test)
+            else -> "—"
+        }
+    }
+    val latencyColor = when {
+        fireVpnTestRunning -> colors.primary
+        fireVpnTestFailed || connectionTest?.ok == false -> colors.error
+        (engine == MainConnectionEngine.XRAY && xrayDelayMs > 0L) || connectionTest?.ok == true -> colors.secondary
+        else -> colors.onSurfaceVariant
+    }
+    val exitIp = if (engine == MainConnectionEngine.XRAY) xrayExitIp else fireVpnExitIp
+    val ipFallback = if (isConnected) stringResource(R.string.main_home_checking) else "—"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .clip(shape)
+            .background(colors.surfaceContainer)
+            .border(1.dp, colors.outlineVariant, shape),
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(cardShape)
-                .background(colors.surfaceContainer)
-                .border(1.dp, colors.outlineVariant, cardShape)
-                .clickable(onClick = onOpenServers)
-                .padding(14.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(colors.primary.copy(alpha = 0.18f))
-                        .border(1.dp, colors.primary.copy(alpha = 0.6f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (flag.isNotEmpty()) {
-                        Text(text = flag, style = MaterialTheme.typography.titleLarge)
+                .clickable {
+                    if (engine == MainConnectionEngine.XRAY && servers.isNotEmpty()) {
+                        menuExpanded = true
                     } else {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_globe_24dp),
-                            contentDescription = null,
-                            tint = colors.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        onOpenServers()
                     }
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                .padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(38.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f))
+                    .border(1.dp, accent.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (flag.isNotEmpty()) {
+                    Text(text = flag, style = MaterialTheme.typography.titleMedium)
+                } else {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_globe_24dp),
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                AnimatedContent(targetState = serverName, label = "home-server-name") { name ->
                     Text(
-                        text = serverName,
+                        text = name,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (displayEngine == MainConnectionEngine.XRAY) "Select Xray server" else "Open FireVPN server settings",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(text = "›", style = MaterialTheme.typography.headlineMedium, color = colors.onSurfaceVariant)
+                Text(
+                    text = stringResource(
+                        if (engine == MainConnectionEngine.XRAY) R.string.main_home_select_xray_server
+                        else R.string.main_home_open_firevpn_servers,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
-            Spacer(Modifier.height(10.dp))
-            if (displayEngine == MainConnectionEngine.XRAY) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text("Latency", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Text(text = "⌄", style = MaterialTheme.typography.titleLarge, color = colors.onSurfaceVariant)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable(
+                        enabled = engine == MainConnectionEngine.FIREVPN &&
+                            fireVpnState == FireVpnVpnService.STATE_CONNECTED && !fireVpnTestRunning,
+                        onClick = onTest,
+                    )
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            ) {
+                Text(stringResource(R.string.main_home_latency), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                Text(
+                    text = latencyText,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = latencyColor,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(stringResource(R.string.main_home_ip), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                Text(
+                    text = exitIp.ifEmpty { ipFallback },
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (exitIp.isNotEmpty()) colors.secondary else colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+            servers.forEach { server ->
+                DropdownMenuItem(
+                    text = {
                         Text(
-                            text = if (delayMs > 0L) "$delayMs MS" else "—",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.secondary
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Exit IP", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        Text(
-                            text = ipText.ifEmpty { "—" },
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            } else {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text("Connection", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        Text(
-                            text = fireVpnConnectionLabel(fireVpnState),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = when (fireVpnState) {
-                                FireVpnVpnService.STATE_CONNECTED -> colors.secondary
-                                FireVpnVpnService.STATE_STARTING,
-                                FireVpnVpnService.STATE_CONNECTING,
-                                FireVpnVpnService.STATE_STOPPING -> colors.primary
-                                else -> colors.error
-                            },
-                        )
-                    }
-                    val connectionTest = fireVpnHomeStatus?.lastConnectionTest.takeIf { fireVpnTestReturned }
-                    val latencyText = when {
-                        fireVpnTestRunning -> "Testing…"
-                        fireVpnTestFailed || connectionTest?.ok == false -> "Failed · tap to retry"
-                        connectionTest?.ok == true -> "${connectionTest.totalMs} ms"
-                        else -> "Tap to test"
-                    }
-                    val latencyColor = when {
-                        fireVpnTestRunning -> colors.primary
-                        fireVpnTestFailed || connectionTest?.ok == false -> colors.error
-                        connectionTest?.ok == true -> colors.secondary
-                        else -> colors.onSurfaceVariant
-                    }
-                    Column(
-                        modifier = Modifier.clickable(
-                            enabled = fireVpnState == FireVpnVpnService.STATE_CONNECTED && !fireVpnTestRunning,
-                            onClick = onTest,
-                        ),
-                        horizontalAlignment = Alignment.End,
-                    ) {
-                        Text("Latency · HTTPS", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        Text(
-                            text = latencyText,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = latencyColor,
+                            text = server.profile.remarks.ifBlank { server.guid },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            "Recommended · Fastest · Manual",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurface,
-                        )
-                    }
-                }
-                val addressFallback = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) "Checking…" else "—"
-                val exitValueColor = if (fireVpnState == FireVpnVpnService.STATE_CONNECTED) colors.secondary else colors.onSurface
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    MainFireVpnExitDetailRow("IPv4", fireVpnIpv4.ifEmpty { addressFallback }, exitValueColor)
-                    MainFireVpnExitDetailRow("IPv6", fireVpnIpv6.ifEmpty { addressFallback }, exitValueColor)
-                    MainFireVpnExitDetailRow("Exit country", fireVpnCountryText, exitValueColor)
-                }
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        if (server.guid != selectedGuid) onSelectServer(server.guid)
+                    },
+                )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.main_home_all_servers)) },
+                onClick = {
+                    menuExpanded = false
+                    onOpenServers()
+                },
+            )
         }
     }
 }
@@ -403,46 +444,24 @@ private fun MainFireVpnExitDetailRow(label: String, value: String, valueColor: C
     }
 }
 
-@Composable
-private fun MainEngineSelector(
-    selected: MainConnectionEngine,
-    onSelect: (MainConnectionEngine) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.outlineVariant, shape)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        MainConnectionEngine.entries.forEach { engine ->
-            val isSelected = engine == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (isSelected) colors.primary else Color.Transparent)
-                    .clickable { onSelect(engine) }
-                    .padding(vertical = 11.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = engine.label,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
-                )
-            }
-        }
-    }
+/** Prefer a live, valid IPv6 exit address, falling back to IPv4. */
+internal fun preferredExitIp(ipv4: String?, ipv6: String?): String {
+    val validIpv6 = ipv6?.trim()?.takeIf { it.contains(':') && Utils.isPureIpAddress(it) }
+    if (validIpv6 != null) return validIpv6
+    return ipv4?.trim()?.takeIf { !it.contains(':') && Utils.isPureIpAddress(it) }.orEmpty()
 }
 
 /** Show only a live, syntactically valid proxy exit IP; never substitute the selected server address. */
+internal fun exitIpForDisplay(isRunning: Boolean, ipv4: String?, ipv6: String?): String =
+    if (isRunning) preferredExitIp(ipv4, ipv6) else ""
+
+/** Compatibility overload for sources that provide a single untyped IP value. */
 internal fun exitIpForDisplay(isRunning: Boolean, candidate: String?): String =
-    if (isRunning) candidate?.trim()?.takeIf(Utils::isPureIpAddress).orEmpty() else ""
+    exitIpForDisplay(
+        isRunning = isRunning,
+        ipv4 = candidate?.takeIf { !it.contains(':') },
+        ipv6 = candidate?.takeIf { it.contains(':') },
+    )
 
 internal fun fireVpnConnectionLabel(state: String): String = when (state) {
     FireVpnVpnService.STATE_CONNECTED -> "Connected"

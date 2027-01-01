@@ -599,6 +599,23 @@
     <string name="sub_info_open_page">Открыть страницу подписки</string>
     <string name="sub_info_unlimited">Без ограничений</string>
 
+    <string name="main_home_select_xray_server">Выбрать сервер Xray</string>
+    <string name="main_home_open_firevpn_servers">Открыть настройки серверов FireVPN</string>
+    <string name="main_home_all_servers">Все серверы</string>
+    <string name="main_home_latency">Задержка</string>
+    <string name="main_home_ip">IP</string>
+    <string name="main_home_tap_to_test">Нажмите для проверки</string>
+    <string name="main_home_testing">Проверка…</string>
+    <string name="main_home_failed">Ошибка</string>
+    <string name="main_home_checking">Проверка…</string>
+    <string name="main_home_no_server_selected">Сервер не выбран</string>
+    <string name="main_home_connect">Подключить</string>
+    <string name="main_home_connecting">Подключение…</string>
+    <string name="main_home_disconnect">Отключить</string>
+    <string name="main_home_switch_to">Переключить на %1$s</string>
+    <string name="main_home_xray_starting">Запуск Xray…</string>
+    <string name="main_home_firevpn_starting">Запуск FireVPN…</string>
+
     <string name="action_exit">Выход</string>
     <string name="action_back">Назад</string>
     <string name="action_more">Ещё</string>

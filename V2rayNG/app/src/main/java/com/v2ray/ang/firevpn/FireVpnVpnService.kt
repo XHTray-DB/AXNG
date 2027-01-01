@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.Manifest
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
@@ -11,6 +12,7 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.content.pm.PackageManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -38,6 +40,8 @@ class FireVpnVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val operationLock = Mutex()
     private var tunnelConnected = false
+    private var proxyConnected = false
+    private var connectionMode = FireVpnConnectionMode.VPN_TUNNEL
     private var coreStarted = false
     private var latestStartId = 0
     private val networkCallbackLock = Any()
@@ -48,6 +52,7 @@ class FireVpnVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        connectionMode = readPersistedConnectionMode(this)
         createNotificationChannel()
     }
 
@@ -75,10 +80,17 @@ class FireVpnVpnService : VpnService() {
                 }
             }
             intent?.action == ACTION_CONNECT -> {
-                sendState(STATE_CONNECTING)
+                val requestedMode = intent.getStringExtra(EXTRA_CONNECTION_MODE)
+                    ?.takeIf(String::isNotBlank)
+                    ?.let(FireVpnConnectionMode::fromStoredValue)
+                    ?: readPersistedConnectionMode(this)
+                connectionMode = requestedMode
+                saveConnectionMode(this, requestedMode)
+                sendState(STATE_CONNECTING, mode = requestedMode)
                 serviceScope.launch {
                     operationLock.withLock {
-                        runCatching { connectTunnel() }
+                        connectionMode = requestedMode
+                        runCatching { connectTunnel(requestedMode) }
                             .onFailure { error ->
                                 Log.e(TAG, "FireVPN could not connect", error)
                                 val cleanupError = runCatching { disconnectTunnel() }.exceptionOrNull()
@@ -89,6 +101,7 @@ class FireVpnVpnService : VpnService() {
                                     STATE_ERROR,
                                     dashboardAddress(),
                                     cleanupError?.message ?: error.message ?: error.javaClass.simpleName,
+                                    requestedMode,
                                 )
                             }
                     }
@@ -101,7 +114,7 @@ class FireVpnVpnService : VpnService() {
                         runCatching {
                             acquireExclusiveEngine()
                             ensureCore()
-                            sendState(if (tunnelConnected) STATE_CONNECTED else STATE_READY, dashboardAddress())
+                            sendState(if (tunnelConnected || proxyConnected) STATE_CONNECTED else STATE_READY, dashboardAddress())
                         }.onFailure { error ->
                             Log.e(TAG, "FireVPN core did not start", error)
                             sendState(STATE_ERROR, error = error.message ?: error.javaClass.simpleName)
@@ -148,26 +161,62 @@ class FireVpnVpnService : VpnService() {
         throw IllegalStateException(Libv2ray.firevpnLastError().ifBlank { "FireVPN dashboard did not become ready" })
     }
 
-    private suspend fun connectTunnel() {
-        if (tunnelConnected) {
+    private suspend fun connectTunnel(mode: FireVpnConnectionMode) {
+        if ((mode == FireVpnConnectionMode.VPN_TUNNEL && tunnelConnected) ||
+            (mode == FireVpnConnectionMode.PROXY_ONLY && proxyConnected)
+        ) {
+            connectionMode = mode
             sendState(STATE_CONNECTED, dashboardAddress())
             return
         }
+        if (tunnelConnected || proxyConnected) disconnectTunnel()
+        connectionMode = mode
+        saveConnectionMode(this, mode)
         acquireExclusiveEngine()
         ensureCore()
-        if (prepare(this) != null) throw IllegalStateException("VPN permission is not granted")
+        val nativeSettings = withContext(Dispatchers.IO) {
+            FireVpnDashboardApi(this@FireVpnVpnService, dashboardAddress()).loadSnapshot().settings
+        }
+        val localNetworkPermissionGranted = Build.VERSION.SDK_INT < 37 ||
+            checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+        if (!fireVpnProxyLanSharingAllowed(
+                listen = nativeSettings.proxyListen,
+                username = nativeSettings.proxyUsername,
+                hasPassword = nativeSettings.proxyHasPassword,
+                apiLevel = Build.VERSION.SDK_INT,
+                localNetworkPermissionGranted = localNetworkPermissionGranted,
+            )
+        ) {
+            if (!fireVpnProxyListenerIsLoopback(nativeSettings.proxyListen) &&
+                (nativeSettings.proxyUsername.isBlank() || !nativeSettings.proxyHasPassword)
+            ) {
+                throw IllegalStateException("LAN proxy sharing requires both a username and password")
+            }
+            throw IllegalStateException("Allow local network access before enabling LAN proxy sharing")
+        }
+        if (mode.requiresAndroidVpnPermission() && prepare(this) != null) {
+            throw IllegalStateException("VPN permission is not granted")
+        }
         withContext(Dispatchers.IO) {
             Libv2ray.setFirevpnOn(true)
             Libv2ray.connectFirevpn()
-            val mtu = Libv2ray.firevpnTunMtu().takeIf { it > 0 } ?: 1500
-            val config = Libv2ray.firevpnTunConfig(mtu)
-            val directApps = fireVpnBypassPackageNames(
-                Libv2ray.firevpnDirectApps().lineSequence().toList() +
-                    MmkvManager.decodeSettingsStringSet(AppConfig.PREF_FIREVPN_BYPASS_APPS).orEmpty(),
-                packageName,
-            )
             var tun: ParcelFileDescriptor? = null
             try {
+                if (!mode.establishesAndroidVpnInterface()) {
+                    proxyConnected = true
+                    tunnelConnected = false
+                    watchNetwork(manageUnderlyingNetworks = false)
+                    sendState(STATE_CONNECTED, dashboardAddress())
+                    return@withContext
+                }
+
+                val mtu = Libv2ray.firevpnTunMtu().takeIf { it > 0 } ?: 1500
+                val config = Libv2ray.firevpnTunConfig(mtu)
+                val directApps = fireVpnBypassPackageNames(
+                    Libv2ray.firevpnDirectApps().lineSequence().toList() +
+                        MmkvManager.decodeSettingsStringSet(AppConfig.PREF_FIREVPN_BYPASS_APPS).orEmpty(),
+                    packageName,
+                )
                 val builder = Builder()
                     .setSession("FireVPN")
                     .setMtu(mtu)
@@ -189,19 +238,22 @@ class FireVpnVpnService : VpnService() {
                 }
                 tun = null // FireVpnTun2Socks owns the descriptor until stop().
                 tunnelConnected = true
-                watchNetwork()
+                proxyConnected = false
+                watchNetwork(manageUnderlyingNetworks = true)
                 sendState(STATE_CONNECTED, dashboardAddress())
             } catch (error: Throwable) {
                 runCatching { tun?.close() }
                 FireVpnTun2Socks.stop()
                 Libv2ray.stopFirevpnTun()
                 Libv2ray.setFirevpnOn(false)
+                tunnelConnected = false
+                proxyConnected = false
                 throw error
             }
         }
     }
 
-    private fun watchNetwork() {
+    private fun watchNetwork(manageUnderlyingNetworks: Boolean) {
         if (synchronized(networkCallbackLock) { networkCallbackActive && networkCallback != null }) return
         if (!stopWatchingNetwork()) throw IllegalStateException("Previous FireVPN network callback could not be cleared")
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -210,12 +262,14 @@ class FireVpnVpnService : VpnService() {
                     if (networkCallback !== this || !networkCallbackActive) return
                     val caps = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network)
                     if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
-                    if (!setUnderlyingNetworks(arrayOf(network))) {
-                        Log.w(TAG, "FireVPN underlying network update was rejected")
-                        return
+                    if (manageUnderlyingNetworks) {
+                        if (!setUnderlyingNetworks(arrayOf(network))) {
+                            Log.w(TAG, "FireVPN underlying network update was rejected")
+                            return
+                        }
+                        underlyingNetworksNeedClearing = true
                     }
                     activeNetwork = network
-                    underlyingNetworksNeedClearing = true
                     Libv2ray.firevpnNetworkChanged(true)
                 }
             }
@@ -225,11 +279,13 @@ class FireVpnVpnService : VpnService() {
                     if (networkCallback !== this || !networkCallbackActive) return
                     if (network != activeNetwork) return
                     activeNetwork = null
-                    val clearResult = runCatching { setUnderlyingNetworks(null) }
-                    if (clearResult.getOrDefault(false)) {
-                        underlyingNetworksNeedClearing = false
-                    } else {
-                        Log.w(TAG, "FireVPN underlying network could not be cleared after it was lost", clearResult.exceptionOrNull())
+                    if (manageUnderlyingNetworks) {
+                        val clearResult = runCatching { setUnderlyingNetworks(null) }
+                        if (clearResult.getOrDefault(false)) {
+                            underlyingNetworksNeedClearing = false
+                        } else {
+                            Log.w(TAG, "FireVPN underlying network could not be cleared after it was lost", clearResult.exceptionOrNull())
+                        }
                     }
                     Libv2ray.firevpnNetworkChanged(false)
                 }
@@ -308,6 +364,7 @@ class FireVpnVpnService : VpnService() {
             }.onFailure { failures += it }
         }
         tunnelConnected = false
+        proxyConnected = false
         if (failures.isNotEmpty()) {
             throw IllegalStateException("FireVPN tunnel cleanup was not confirmed", failures.first())
         }
@@ -334,6 +391,7 @@ class FireVpnVpnService : VpnService() {
             throw IllegalStateException("FireVPN shutdown could not be confirmed", failures.firstOrNull())
         }
         tunnelConnected = false
+        proxyConnected = false
         coreStarted = false
         VpnEngineLock.release(VpnEngineLock.OWNER_FIREVPN)
     }
@@ -341,20 +399,26 @@ class FireVpnVpnService : VpnService() {
     private fun dashboardAddress(): String =
         runCatching { Libv2ray.firevpnDashboardAddress() }.getOrDefault("")
 
-    private fun sendState(state: String, address: String = "", error: String = "") {
+    private fun sendState(
+        state: String,
+        address: String = "",
+        error: String = "",
+        mode: FireVpnConnectionMode = connectionMode,
+    ) {
         persistState(state, address)
         sendBroadcast(
             Intent(ACTION_STATE)
                 .setPackage(packageName)
                 .putExtra(EXTRA_STATE, state)
                 .putExtra(EXTRA_ADDRESS, address)
+                .putExtra(EXTRA_CONNECTION_MODE, mode.storedValue)
                 .putExtra(EXTRA_ERROR, error)
         )
         val label = when (state) {
             STATE_STARTING -> "Preparing FireVPN"
             STATE_CONNECTING -> "Connecting FireVPN"
             STATE_STOPPING -> "Stopping FireVPN"
-            STATE_CONNECTED -> "VPN connected"
+            STATE_CONNECTED -> if (mode == FireVpnConnectionMode.PROXY_ONLY) "Proxy connected" else "VPN connected"
             STATE_READY -> "Dashboard ready"
             STATE_ERROR -> "Connection error"
             else -> "Stopped"
@@ -415,7 +479,7 @@ class FireVpnVpnService : VpnService() {
             .setContentTitle("FireVPN")
             .setContentText(status)
             .setContentIntent(open)
-            .setOngoing(tunnelConnected)
+            .setOngoing(tunnelConnected || proxyConnected)
             .setOnlyAlertOnce(true)
             .addAction(0, "Stop FireVPN", stop)
             .build()
@@ -526,6 +590,27 @@ class FireVpnVpnService : VpnService() {
             return address.takeIf(::isValidFireVpnDashboardAddress).orEmpty()
         }
 
+        fun readPersistedConnectionMode(context: android.content.Context): FireVpnConnectionMode {
+            val stored = runCatching {
+                File(File(context.filesDir, "firevpn"), CONNECTION_MODE_FILE).readText().trim()
+            }.getOrDefault("")
+            return FireVpnConnectionMode.fromStoredValue(stored)
+        }
+
+        fun saveConnectionMode(context: android.content.Context, mode: FireVpnConnectionMode) {
+            runCatching {
+                val directory = File(context.filesDir, "firevpn")
+                if (!directory.exists()) directory.mkdirs()
+                val target = File(directory, CONNECTION_MODE_FILE)
+                val temporary = File(directory, "$CONNECTION_MODE_FILE.tmp")
+                temporary.writeText(mode.storedValue)
+                if (!temporary.renameTo(target)) {
+                    target.writeText(mode.storedValue)
+                    temporary.delete()
+                }
+            }.onFailure { Log.w(TAG, "FireVPN connection mode could not be saved", it) }
+        }
+
         const val ACTION_INIT = "com.axng.app.firevpn.INIT"
         const val ACTION_CONNECT = "com.axng.app.firevpn.CONNECT"
         const val ACTION_DISCONNECT = "com.axng.app.firevpn.DISCONNECT"
@@ -535,8 +620,10 @@ class FireVpnVpnService : VpnService() {
         const val EXTRA_STATE = "state"
         const val EXTRA_ADDRESS = "address"
         const val EXTRA_ERROR = "error"
+        const val EXTRA_CONNECTION_MODE = "connection_mode"
         const val STATE_FILE = "service-state"
         const val DASHBOARD_ADDRESS_FILE = "dashboard-address"
+        const val CONNECTION_MODE_FILE = "connection-mode"
         const val STATE_READY = "ready"
         const val STATE_STARTING = "starting"
         const val STATE_CONNECTING = "connecting"

@@ -505,6 +505,23 @@
     <string name="sub_info_open_support">د ملاتړ لینک پرانیستل</string>
     <string name="sub_info_open_page">د ګډون پاڼه پرانیستل</string>
     <string name="sub_info_unlimited">نامحدود</string>
+    <string name="main_home_select_xray_server">د Xray سرور وټاکئ</string>
+    <string name="main_home_open_firevpn_servers">د FireVPN سرور تنظیمات پرانیزئ</string>
+    <string name="main_home_all_servers">ټول سرورونه</string>
+    <string name="main_home_latency">ځنډ</string>
+    <string name="main_home_ip">IP</string>
+    <string name="main_home_tap_to_test">د ازموینې لپاره ټک وکړئ</string>
+    <string name="main_home_testing">ازموینه روانه ده…</string>
+    <string name="main_home_failed">ناکام شو</string>
+    <string name="main_home_checking">کتنه روانه ده…</string>
+    <string name="main_home_no_server_selected">سرور نه دی ټاکل شوی</string>
+    <string name="main_home_connect">نښلول</string>
+    <string name="main_home_connecting">نښلول کېږي…</string>
+    <string name="main_home_disconnect">نښلون پرې کول</string>
+    <string name="main_home_switch_to">%1$s ته واړوئ</string>
+    <string name="main_home_xray_starting">Xray پیلېږي…</string>
+    <string name="main_home_firevpn_starting">FireVPN پیلېږي…</string>
+
     <string name="action_exit">وتل</string>
     <string name="action_back">شاته</string>
     <string name="action_more">نور</string>

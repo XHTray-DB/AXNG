@@ -603,6 +603,23 @@
     <string name="sub_info_open_page">فتح صفحة معلومات الاشتراك</string>
     <string name="sub_info_unlimited">غير محدود</string>
 
+    <string name="main_home_select_xray_server">اختيار خادم Xray</string>
+    <string name="main_home_open_firevpn_servers">فتح إعدادات خوادم FireVPN</string>
+    <string name="main_home_all_servers">كل الخوادم</string>
+    <string name="main_home_latency">زمن الاستجابة</string>
+    <string name="main_home_ip">IP</string>
+    <string name="main_home_tap_to_test">اضغط للاختبار</string>
+    <string name="main_home_testing">جارٍ الاختبار…</string>
+    <string name="main_home_failed">فشل</string>
+    <string name="main_home_checking">جارٍ التحقق…</string>
+    <string name="main_home_no_server_selected">لم يتم اختيار خادم</string>
+    <string name="main_home_connect">اتصال</string>
+    <string name="main_home_connecting">جارٍ الاتصال…</string>
+    <string name="main_home_disconnect">قطع الاتصال</string>
+    <string name="main_home_switch_to">التبديل إلى %1$s</string>
+    <string name="main_home_xray_starting">جارٍ بدء Xray…</string>
+    <string name="main_home_firevpn_starting">جارٍ بدء FireVPN…</string>
+
     <string name="action_exit">خروج</string>
     <string name="action_back">رجوع</string>
     <string name="action_more">المزيد</string>

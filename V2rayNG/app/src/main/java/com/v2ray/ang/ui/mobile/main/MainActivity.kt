@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.firevpn.FireVpnConnectionMode
 import com.v2ray.ang.firevpn.FireVpnVpnService
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
@@ -57,6 +58,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 open class MainActivity : HelperBaseComponentActivity() {
 
+    private var pendingFireVpnConnectionMode = FireVpnConnectionMode.VPN_TUNNEL
+
     protected val mainViewModel: MainViewModel by viewModels {
         MainViewModel.Factory(application)
     }
@@ -69,7 +72,7 @@ open class MainActivity : HelperBaseComponentActivity() {
 
     private val requestFireVpnPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == RESULT_OK) startFireVpn()
+            if (it.resultCode == RESULT_OK) startFireVpn(pendingFireVpnConnectionMode)
         }
 
     private val profileEditorLauncher =
@@ -204,7 +207,7 @@ open class MainActivity : HelperBaseComponentActivity() {
                     FireVpnVpnService.STATE_STARTING,
                     -> disconnectFireVpn()
                     FireVpnVpnService.STATE_STOPPING -> Unit
-                    else -> connectFireVpn()
+                    else -> connectFireVpn(FireVpnVpnService.readPersistedConnectionMode(this))
                 }
             }
 
@@ -254,16 +257,23 @@ open class MainActivity : HelperBaseComponentActivity() {
         if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)
     }
 
-    private fun connectFireVpn() {
+    private fun connectFireVpn(mode: FireVpnConnectionMode) {
+        if (!mode.requiresAndroidVpnPermission()) {
+            startFireVpn(mode)
+            return
+        }
+        pendingFireVpnConnectionMode = mode
         val intent = VpnService.prepare(this)
-        if (intent == null) startFireVpn() else requestFireVpnPermission.launch(intent)
+        if (intent == null) startFireVpn(mode) else requestFireVpnPermission.launch(intent)
     }
 
-    private fun startFireVpn() {
+    private fun startFireVpn(mode: FireVpnConnectionMode) {
         runCatching {
             ContextCompat.startForegroundService(
                 this,
-                Intent(this, FireVpnVpnService::class.java).setAction(FireVpnVpnService.ACTION_CONNECT)
+                Intent(this, FireVpnVpnService::class.java)
+                    .setAction(FireVpnVpnService.ACTION_CONNECT)
+                    .putExtra(FireVpnVpnService.EXTRA_CONNECTION_MODE, mode.storedValue)
             )
         }.onFailure { toast(it.message ?: "Could not start FireVPN") }
     }

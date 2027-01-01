@@ -593,6 +593,23 @@
     <string name="sub_info_open_page">開啟訂閱資訊頁面</string>
     <string name="sub_info_unlimited">無限制</string>
 
+    <string name="main_home_select_xray_server">選擇 Xray 伺服器</string>
+    <string name="main_home_open_firevpn_servers">開啟 FireVPN 伺服器設定</string>
+    <string name="main_home_all_servers">所有伺服器</string>
+    <string name="main_home_latency">延遲</string>
+    <string name="main_home_ip">IP</string>
+    <string name="main_home_tap_to_test">點選以測試</string>
+    <string name="main_home_testing">測試中…</string>
+    <string name="main_home_failed">失敗</string>
+    <string name="main_home_checking">檢查中…</string>
+    <string name="main_home_no_server_selected">尚未選擇伺服器</string>
+    <string name="main_home_connect">連線</string>
+    <string name="main_home_connecting">連線中…</string>
+    <string name="main_home_disconnect">中斷連線</string>
+    <string name="main_home_switch_to">切換至 %1$s</string>
+    <string name="main_home_xray_starting">Xray 啟動中…</string>
+    <string name="main_home_firevpn_starting">FireVPN 啟動中…</string>
+
     <string name="action_exit">退出</string>
     <string name="action_back">返回</string>
     <string name="action_more">更多</string>

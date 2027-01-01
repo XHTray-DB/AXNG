@@ -596,6 +596,23 @@
     <string name="sub_info_traffic" translatable="false">%1$s / %2$s</string>
     <string name="sub_info_unlimited">Unlimited</string>
 
+    <string name="main_home_select_xray_server">Select Xray server</string>
+    <string name="main_home_open_firevpn_servers">Open FireVPN server settings</string>
+    <string name="main_home_all_servers">All servers</string>
+    <string name="main_home_latency">Latency</string>
+    <string name="main_home_ip">IP</string>
+    <string name="main_home_tap_to_test">Tap to test</string>
+    <string name="main_home_testing">Testing…</string>
+    <string name="main_home_failed">Failed</string>
+    <string name="main_home_checking">Checking…</string>
+    <string name="main_home_no_server_selected">No server selected</string>
+    <string name="main_home_connect">Connect</string>
+    <string name="main_home_connecting">Connecting…</string>
+    <string name="main_home_disconnect">Disconnect</string>
+    <string name="main_home_switch_to">Switch to %1$s</string>
+    <string name="main_home_xray_starting">Xray is starting…</string>
+    <string name="main_home_firevpn_starting">FireVPN is starting…</string>
+
     <string name="action_exit">Exit</string>
     <string name="action_back">Back</string>
     <string name="action_more">More</string>

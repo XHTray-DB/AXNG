@@ -595,6 +595,23 @@
     <string name="sub_info_open_page">باز کردن صفحه اطلاعات اشتراک</string>
     <string name="sub_info_unlimited">نامحدود</string>
 
+    <string name="main_home_select_xray_server">انتخاب سرور Xray</string>
+    <string name="main_home_open_firevpn_servers">باز کردن تنظیمات سرور FireVPN</string>
+    <string name="main_home_all_servers">همهٔ سرورها</string>
+    <string name="main_home_latency">تأخیر</string>
+    <string name="main_home_ip">IP</string>
+    <string name="main_home_tap_to_test">برای آزمایش لمس کنید</string>
+    <string name="main_home_testing">در حال آزمایش…</string>
+    <string name="main_home_failed">ناموفق</string>
+    <string name="main_home_checking">در حال بررسی…</string>
+    <string name="main_home_no_server_selected">سروری انتخاب نشده</string>
+    <string name="main_home_connect">اتصال</string>
+    <string name="main_home_connecting">در حال اتصال…</string>
+    <string name="main_home_disconnect">قطع اتصال</string>
+    <string name="main_home_switch_to">تغییر به %1$s</string>
+    <string name="main_home_xray_starting">Xray در حال راه‌اندازی…</string>
+    <string name="main_home_firevpn_starting">FireVPN در حال راه‌اندازی…</string>
+
     <string name="action_exit">خروج</string>
     <string name="action_back">بازگشت</string>
     <string name="action_more">بیشتر</string>
