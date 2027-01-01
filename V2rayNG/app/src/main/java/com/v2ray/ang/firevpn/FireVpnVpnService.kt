@@ -590,14 +590,14 @@ class FireVpnVpnService : VpnService() {
             return address.takeIf(::isValidFireVpnDashboardAddress).orEmpty()
         }
 
-        fun readPersistedConnectionMode(context: android.content.Context): FireVpnConnectionMode {
+        internal fun readPersistedConnectionMode(context: android.content.Context): FireVpnConnectionMode {
             val stored = runCatching {
                 File(File(context.filesDir, "firevpn"), CONNECTION_MODE_FILE).readText().trim()
             }.getOrDefault("")
             return FireVpnConnectionMode.fromStoredValue(stored)
         }
 
-        fun saveConnectionMode(context: android.content.Context, mode: FireVpnConnectionMode) {
+        internal fun saveConnectionMode(context: android.content.Context, mode: FireVpnConnectionMode) {
             runCatching {
                 val directory = File(context.filesDir, "firevpn")
                 if (!directory.exists()) directory.mkdirs()

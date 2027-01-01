@@ -96,7 +96,7 @@ private enum class FireVpnScreen { HOME, ACCOUNTS, LOGS, SETTINGS, USAGE, HELP, 
 private enum class FireVpnPendingSection { ACCOUNTS, SETTINGS, LOGS, USAGE }
 
 @Composable
-fun FireVpnTab(
+internal fun FireVpnTab(
     state: String,
     address: String,
     isXrayRunning: Boolean,

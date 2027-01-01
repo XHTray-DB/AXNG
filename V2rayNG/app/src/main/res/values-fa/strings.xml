@@ -612,6 +612,22 @@
     <string name="main_home_xray_starting">Xray در حال راه‌اندازی…</string>
     <string name="main_home_firevpn_starting">FireVPN در حال راه‌اندازی…</string>
 
+    <string name="main_firevpn_group_title">مکان‌های FireVPN</string>
+    <string name="main_firevpn_group_description">مکان اتصال را برای حساب فعال FireVPN انتخاب کنید.</string>
+    <string name="main_firevpn_locations_loading">در حال بارگذاری مکان‌ها…</string>
+    <string name="main_firevpn_locations_unavailable">مکان‌های FireVPN در دسترس نیستند.</string>
+    <string name="main_firevpn_locations_retry">تلاش دوباره</string>
+    <string name="main_firevpn_location_recommended">پیشنهادی</string>
+    <string name="main_firevpn_location_recommended_subtitle">مکان پیشنهادی برای اتصال شما.</string>
+    <string name="main_firevpn_location_fastest">سریع‌ترین</string>
+    <string name="main_firevpn_location_fastest_subtitle">انتخاب خودکار مکان با کمترین تأخیر.</string>
+    <string name="main_firevpn_locations_search">جست‌وجوی مکان‌ها</string>
+    <string name="main_firevpn_locations_empty">مکانی برای FireVPN موجود نیست.</string>
+    <string name="main_firevpn_locations_no_match">مکانی با این عبارت پیدا نشد.</string>
+    <string name="main_firevpn_location_city_name">%1$s — %2$s</string>
+    <string name="main_firevpn_location_provider_recommended">پیشنهادی</string>
+    <string name="main_firevpn_location_delay">%1$d میلی‌ثانیه</string>
+
     <string name="action_exit">خروج</string>
     <string name="action_back">بازگشت</string>
     <string name="action_more">بیشتر</string>
