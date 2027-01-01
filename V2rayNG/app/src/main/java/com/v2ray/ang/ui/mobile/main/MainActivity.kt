@@ -16,6 +16,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.firevpn.FireVpnConnectionMode
 import com.v2ray.ang.firevpn.FireVpnVpnService
+import com.v2ray.ang.firevpn.requiresAndroidVpnPermission
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.PermissionType
