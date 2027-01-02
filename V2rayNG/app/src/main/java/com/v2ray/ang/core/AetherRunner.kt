@@ -70,9 +70,10 @@ object AetherRunner {
 
     /** Explicit remote peers configured in the profile; the local SOCKS bind is never included. */
     fun configuredEndpoints(profile: ProfileItem): List<ConfiguredEndpoint> {
-        if (profile.aetherConfig.isBlank()) return emptyList()
+        val rawConfig = profile.aetherConfig
+        if (rawConfig.isNullOrBlank()) return emptyList()
         val cfg = try {
-            JsonUtil.parseString(profile.aetherConfig)
+            JsonUtil.parseString(rawConfig)
         } catch (_: Exception) {
             null
         } ?: return emptyList()
