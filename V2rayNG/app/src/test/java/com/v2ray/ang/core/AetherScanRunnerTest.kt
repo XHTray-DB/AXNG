@@ -2,6 +2,7 @@ package com.v2ray.ang.core
 
 import com.google.gson.JsonParser
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.enums.EConfigType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -121,7 +122,7 @@ class AetherScanRunnerTest {
         assertNull(AetherRunner.tcpingEndpoint(profile))
     }
 
-    private fun aetherProfile(config: String) = ProfileItem().apply { aetherConfig = config }
+    private fun aetherProfile(config: String) = ProfileItem(configType = EConfigType.AETHER).apply { aetherConfig = config }
 
     @Test
     fun commandBuilderRejectsInvalidFixedPeer() {
