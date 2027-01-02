@@ -25,7 +25,7 @@ import com.v2ray.ang.dto.entities.ServerAffiliationInfo
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.WebDavConfig
-import com.v2ray.ang.extension.moveGuid
+import com.v2ray.ang.extension.moveItems
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.flow.collectLatest
@@ -201,10 +201,15 @@ object MmkvManager {
     }
 
     /** Reorder the complete stored index without replacing it with a filtered or stale UI snapshot. */
-    internal fun moveServerInGroup(groupId: String, fromGuid: String, toGuid: String): List<String>? =
+    internal fun moveServerInGroup(
+        groupId: String,
+        selectedGuids: Set<String>,
+        fromGuid: String,
+        toGuid: String,
+    ): List<String>? =
         withProfileIndexLock {
             val order = decodeServerList(groupId)
-            if (!order.moveGuid(fromGuid, toGuid)) return@withProfileIndexLock null
+            if (!order.moveItems(selectedGuids, fromGuid, toGuid) { it }) return@withProfileIndexLock null
             requireStorageWrite(persistServerList(order, groupId), "Failed to save profile order")
             order
         }
@@ -485,30 +490,29 @@ object MmkvManager {
         return JsonUtil.fromJsonSafe(json, ServerAffiliationInfo::class.java)
     }
 
-    /**
-     * Encodes the server test delay in milliseconds.
-     *
-     * @param guid The server GUID.
-     * @param testResult The test delay in milliseconds.
-     */
-    fun encodeServerTestDelayMillis(guid: String, testResult: Long) {
+    /** Encodes the real or TCP test delay without disturbing the other result. */
+    fun encodeServerTestDelayMillis(guid: String, testResult: Long, onlyTcp: Boolean = false) {
         if (guid.isBlank()) {
             return
         }
         val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
-        aff.testDelayMillis = testResult
+        if (onlyTcp) {
+            aff.tcpTestDelayMillis = testResult
+        } else {
+            aff.testDelayMillis = testResult
+        }
         serverAffStorage.encode(guid, JsonUtil.toJson(aff))
     }
 
-    /**
-     * Clears all test delay results.
-     *
-     * @param keys The list of server GUIDs.
-     */
-    fun clearAllTestDelayResults(keys: List<String>?) {
+    /** Clears only the requested kind of test result for the given server GUIDs. */
+    fun clearAllTestDelayResults(keys: List<String>?, onlyTcp: Boolean = false) {
         keys?.forEach { key ->
             decodeServerAffiliationInfo(key)?.let { aff ->
-                aff.testDelayMillis = 0
+                if (onlyTcp) {
+                    aff.tcpTestDelayMillis = 0
+                } else {
+                    aff.testDelayMillis = 0
+                }
                 serverAffStorage.encode(key, JsonUtil.toJson(aff))
             }
         }

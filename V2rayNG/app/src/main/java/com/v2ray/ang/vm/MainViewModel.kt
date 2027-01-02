@@ -39,10 +39,15 @@ import com.v2ray.ang.ui.mobile.main.MainServiceEvent
 import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.ui.mobile.main.MainTestRequests
 import com.v2ray.ang.ui.mobile.main.MainUiState
+import com.v2ray.ang.ui.mobile.main.ServerTestDelays
+import com.v2ray.ang.ui.mobile.main.clearServerTestDelayForTarget
+import com.v2ray.ang.ui.mobile.main.selectServerTestTargets
+import com.v2ray.ang.ui.mobile.main.updateServerTestDelays
 import com.v2ray.ang.ui.mobile.main.component.ServerGroupUiState
 import com.v2ray.ang.ui.mobile.main.component.ServerRowUiModel
 import com.v2ray.ang.ui.mobile.main.component.buildServerRowUiModel
 import com.v2ray.ang.util.LogUtil
+import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -77,24 +82,42 @@ internal fun locateProfileGroupId(subscriptionId: String, groups: List<GroupMapI
 private fun applyTestDelayResults(
     servers: List<ServersCache>,
     updates: Map<String, Long>,
+    onlyTcp: Boolean,
 ): List<ServersCache> = servers.map { server ->
-    val delayMillis = updates[server.guid]
-    if (delayMillis == null || delayMillis == server.testDelayMillis) {
+    val resultMillis = updates[server.guid]
+    if (resultMillis == null) {
         server
     } else {
-        server.copy(testDelayMillis = delayMillis)
+        val delays = updateServerTestDelays(
+            ServerTestDelays(server.testDelayMillis, server.tcpTestDelayMillis),
+            resultMillis,
+            onlyTcp,
+        )
+        server.copy(
+            testDelayMillis = delays.realPingMillis,
+            tcpTestDelayMillis = delays.tcpPingMillis,
+        )
     }
 }
 
 private fun applyTestDelayResultsToRows(
     rows: List<ServerRowUiModel>,
     updates: Map<String, Long>,
+    onlyTcp: Boolean,
 ): List<ServerRowUiModel> = rows.map { row ->
-    val delayMillis = updates[row.guid]
-    if (delayMillis == null || delayMillis == row.testDelayMillis) {
+    val resultMillis = updates[row.guid]
+    if (resultMillis == null) {
         row
     } else {
-        row.copy(testDelayMillis = delayMillis)
+        val delays = updateServerTestDelays(
+            ServerTestDelays(row.testDelayMillis, row.tcpTestDelayMillis),
+            resultMillis,
+            onlyTcp,
+        )
+        row.copy(
+            testDelayMillis = delays.realPingMillis,
+            tcpTestDelayMillis = delays.tcpPingMillis,
+        )
     }
 }
 
@@ -341,7 +364,7 @@ class MainViewModel(
             val drained = pendingTestResults.toMap()
             pendingTestResults.clear()
             groupDataCache[request.groupId]?.let { cached ->
-                groupDataCache[request.groupId] = applyTestDelayResults(cached, drained)
+                groupDataCache[request.groupId] = applyTestDelayResults(cached, drained, request.onlyTcp)
             }
             drained
         }
@@ -349,8 +372,8 @@ class MainViewModel(
         if (testRequests.bulk?.id != request.id) return
         mutableServerGroupState(request.groupId).update { current ->
             current.copy(
-                servers = applyTestDelayResults(current.servers, updates),
-                rows = applyTestDelayResultsToRows(current.rows, updates),
+                servers = applyTestDelayResults(current.servers, updates, request.onlyTcp),
+                rows = applyTestDelayResultsToRows(current.rows, updates, request.onlyTcp),
             )
         }
     }
@@ -491,7 +514,8 @@ class MainViewModel(
             ServersCache(
                 guid = guid,
                 profile = profile.copy(),
-                testDelayMillis = affiliation?.testDelayMillis ?: 0L
+                testDelayMillis = affiliation?.testDelayMillis ?: 0L,
+                tcpTestDelayMillis = affiliation?.tcpTestDelayMillis ?: 0L,
             )
         }
 
@@ -909,6 +933,55 @@ class MainViewModel(
         _uiState.update { it.copy(selectedGuid = getSelectServer()) }
     }
 
+    fun copySelectedServers(selectedGuids: Set<String>) {
+        val targets = selectServerTestTargets(currentServers().map { it.guid }, selectedGuids)
+        if (targets.isEmpty()) return
+        launchLoading {
+            val count = withContext(ioDispatcher) {
+                AngConfigManager.shareNonCustomConfigsToClipboard(app, targets)
+            }
+            if (count > 0) toast(getString(R.string.title_export_config_count, count))
+            else toastError(R.string.toast_failure)
+        }
+    }
+
+    fun removeSelectedServers(selectedGuids: Set<String>) {
+        val targets = selectServerTestTargets(currentServers().map { it.guid }, selectedGuids)
+        val removable = targets.filterNot { it == uiState.value.selectedGuid }
+        if (removable.isEmpty()) {
+            toast(R.string.toast_action_not_allowed)
+            return
+        }
+        launchLoading {
+            withContext(ioDispatcher) {
+                removable.forEach { removeServer(it) }
+                cacheMutex.withLock { groupDataCache.clear() }
+                setupGroupTab(forceRefresh = true).join()
+            }
+            toast(getString(R.string.title_del_config_count, removable.size))
+            if (removable.size != targets.size) toast(R.string.toast_action_not_allowed)
+        }
+    }
+
+    fun saveQuickServerSettings(guid: String, profile: ProfileItem) {
+        if (!profile.finalMask.isNullOrBlank() && JsonUtil.parseString(profile.finalMask) == null) {
+            toast(R.string.main_invalid_final_mask)
+            return
+        }
+        val groupId = uiState.value.selectedGroupId
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                MmkvManager.encodeServerConfig(guid, profile)
+                cacheMutex.withLock { groupDataCache.remove(groupId) }
+                updateGroupUi(groupId, loadGroup(groupId, forceRefresh = true))
+                toastSuccess(R.string.toast_success)
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Failed to save main-panel profile settings", error)
+                toastError(R.string.toast_failure)
+            }
+        }
+    }
+
     fun removeServerAndRefresh(guid: String) {
         if (guid == uiState.value.selectedGuid) {
             toast(R.string.toast_action_not_allowed)
@@ -923,17 +996,18 @@ class MainViewModel(
 
     private fun moveServer(action: MainAction.MoveServer) {
         val groupId = action.groupId
+        val selectedGuids = action.selectedGuids + action.fromGuid
         val groupFlow = groupUiFlows[groupId] ?: return
         val current = groupFlow.value
         if (!current.canReorder(groupId, uiState.value.searchQuery)) return
-        groupFlow.value = current.moveServer(action.fromGuid, action.toGuid) ?: return
+        groupFlow.value = current.moveServer(action.fromGuid, action.toGuid, selectedGuids) ?: return
         // Keep immediate D-pad feedback, but apply queued moves by GUID to the stored index.
         val previousPersistenceJob = serverOrderPersistenceJobs[groupId]
         serverOrderPersistenceJobs[groupId] = viewModelScope.launch {
             previousPersistenceJob?.join()
             val saved = withContext(ioDispatcher) {
                 try {
-                    val order = moveServerInGroup(groupId, action.fromGuid, action.toGuid)
+                    val order = moveServerInGroup(groupId, selectedGuids, action.fromGuid, action.toGuid)
                     cacheMutex.withLock {
                         val cached = groupDataCache.remove(groupId)?.associateBy { it.guid }
                         if (order != null && cached != null && order.size == cached.size && order.all(cached::containsKey)) {
@@ -977,30 +1051,60 @@ class MainViewModel(
     }
 
     fun testAllRealPing(onlyTcp: Boolean = false) {
-        cancelAllPing()
         val groupId = uiState.value.selectedGroupId
         val servers = currentServers()
         if (servers.isEmpty()) {
             return
         }
         val serverGuids = servers.map { it.guid }
+        val useWholeGroup = uiState.value.searchQuery.isEmpty()
+        startBulkPing(groupId, serverGuids, onlyTcp, useWholeGroup)
+    }
+
+    fun testSelectedServers(selectedGuids: Set<String>, onlyTcp: Boolean) {
+        val groupId = uiState.value.selectedGroupId
+        val serverGuids = selectServerTestTargets(currentServers().map { it.guid }, selectedGuids)
+        if (serverGuids.isEmpty()) return
+        startBulkPing(groupId, serverGuids, onlyTcp, useWholeGroup = false)
+    }
+
+    private fun startBulkPing(
+        groupId: String,
+        serverGuids: List<String>,
+        onlyTcp: Boolean,
+        useWholeGroup: Boolean,
+    ) {
+        val resetGuids = serverGuids.toHashSet()
+        cancelAllPing()
         mutableServerGroupState(groupId).update { current ->
             current.copy(
                 servers = current.servers.map { server ->
-                    if (server.testDelayMillis == 0L) server
-                    else server.copy(testDelayMillis = 0L)
+                    val currentDelays = ServerTestDelays(server.testDelayMillis, server.tcpTestDelayMillis)
+                    val delays = clearServerTestDelayForTarget(
+                        currentDelays,
+                        isTarget = server.guid in resetGuids,
+                        onlyTcp = onlyTcp,
+                    )
+                    if (delays == currentDelays) server
+                    else server.copy(testDelayMillis = delays.realPingMillis, tcpTestDelayMillis = delays.tcpPingMillis)
                 },
                 rows = current.rows.map { row ->
-                    if (row.testDelayMillis == 0L) row
-                    else row.copy(testDelayMillis = 0L)
+                    val currentDelays = ServerTestDelays(row.testDelayMillis, row.tcpTestDelayMillis)
+                    val delays = clearServerTestDelayForTarget(
+                        currentDelays,
+                        isTarget = row.guid in resetGuids,
+                        onlyTcp = onlyTcp,
+                    )
+                    if (delays == currentDelays) row
+                    else row.copy(testDelayMillis = delays.realPingMillis, tcpTestDelayMillis = delays.tcpPingMillis)
                 }
             )
         }
-        val request = testRequests.beginBulk(groupId)
+        val request = testRequests.beginBulk(groupId, onlyTcp)
         val message = TestServiceMessage(
             key = AppConfig.MSG_MEASURE_CONFIG_START,
             subscriptionId = groupId,
-            serverGuids = if (uiState.value.searchQuery.isNotEmpty()) serverGuids else emptyList(),
+            serverGuids = if (useWholeGroup) emptyList() else serverGuids,
             onlyTcp = onlyTcp
         )
         _uiState.update {
@@ -1011,13 +1115,16 @@ class MainViewModel(
         }
         bulkTestJob = viewModelScope.launch {
             withContext(ioDispatcher) {
-                clearAllTestDelayResults(serverGuids)
-                val resetGuids = serverGuids.toHashSet()
+                clearAllTestDelayResults(serverGuids, onlyTcp)
                 cacheMutex.withLock {
                     groupDataCache[groupId]?.let { cached ->
                         groupDataCache[groupId] = cached.map { server ->
-                            if (server.guid !in resetGuids || server.testDelayMillis == 0L) server
-                            else server.copy(testDelayMillis = 0L)
+                            if (server.guid !in resetGuids) server
+                            else if (onlyTcp && server.tcpTestDelayMillis != 0L) {
+                                server.copy(tcpTestDelayMillis = 0L)
+                            } else if (!onlyTcp && server.testDelayMillis != 0L) {
+                                server.copy(testDelayMillis = 0L)
+                            } else server
                         }
                     }
                 }
@@ -1152,11 +1259,15 @@ class MainViewModel(
     private fun removeInvalidServer(guid: String): Int =
         MmkvManager.removeInvalidServer(guid)
 
-    private fun moveServerInGroup(groupId: String, fromGuid: String, toGuid: String) =
-        MmkvManager.moveServerInGroup(groupId, fromGuid, toGuid)
+    private fun moveServerInGroup(
+        groupId: String,
+        selectedGuids: Set<String>,
+        fromGuid: String,
+        toGuid: String,
+    ) = MmkvManager.moveServerInGroup(groupId, selectedGuids, fromGuid, toGuid)
 
-    private fun clearAllTestDelayResults(guids: List<String>) =
-        MmkvManager.clearAllTestDelayResults(guids)
+    private fun clearAllTestDelayResults(guids: List<String>, onlyTcp: Boolean) =
+        MmkvManager.clearAllTestDelayResults(guids, onlyTcp)
 
     private fun getSubsList(): List<String> =
         MmkvManager.decodeSubsList()

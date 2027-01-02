@@ -595,6 +595,17 @@
     <string name="sub_info_open_page">باز کردن صفحه اطلاعات اشتراک</string>
     <string name="sub_info_unlimited">نامحدود</string>
 
+    <string name="main_subscription_used">مصرف‌شده</string>
+    <string name="main_subscription_expires">انقضا: %1$s</string>
+    <string name="main_quick_settings">تنظیمات سریع</string>
+    <string name="main_invalid_final_mask">یک شیء JSON معتبر برای finalMask وارد کنید.</string>
+    <string name="main_delete_selected_confirmation">%1$d کانفیگ انتخاب‌شده حذف شود؟</string>
+    <string name="main_copy_selected">کپی کانفیگ‌های انتخاب‌شده</string>
+    <string name="main_selected_count">%1$d مورد انتخاب‌شده</string>
+    <string name="main_real_delay_short">پینگ واقعی</string>
+    <string name="main_reorder_selected_servers">مرتب‌سازی مجدد سرورهای انتخاب‌شده</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">روش اتصال</string>
     <string name="main_home_select_xray_server">انتخاب سرور Xray</string>
     <string name="main_home_open_firevpn_servers">باز کردن تنظیمات سرور FireVPN</string>
     <string name="main_home_all_servers">همهٔ سرورها</string>

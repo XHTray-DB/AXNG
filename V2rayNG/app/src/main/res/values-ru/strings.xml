@@ -599,6 +599,17 @@
     <string name="sub_info_open_page">Открыть страницу подписки</string>
     <string name="sub_info_unlimited">Без ограничений</string>
 
+    <string name="main_subscription_used">Использовано</string>
+    <string name="main_subscription_expires">Истекает: %1$s</string>
+    <string name="main_quick_settings">Быстрые настройки</string>
+    <string name="main_invalid_final_mask">Введите корректный JSON-объект для finalMask.</string>
+    <string name="main_delete_selected_confirmation">Удалить выбранные конфигурации (%1$d)?</string>
+    <string name="main_copy_selected">Копировать выбранные конфигурации</string>
+    <string name="main_selected_count">Выбрано: %1$d</string>
+    <string name="main_real_delay_short">Реальный пинг</string>
+    <string name="main_reorder_selected_servers">Изменить порядок выбранных серверов</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">Подключаться через</string>
     <string name="main_home_select_xray_server">Выбрать сервер Xray</string>
     <string name="main_home_open_firevpn_servers">Открыть настройки серверов FireVPN</string>
     <string name="main_home_all_servers">Все серверы</string>

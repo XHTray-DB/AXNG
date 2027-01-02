@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,10 +40,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.R
 import com.v2ray.ang.firevpn.FireVpnConnectionMode
 import com.v2ray.ang.firevpn.FireVpnDashboardApi
 import com.v2ray.ang.firevpn.FireVpnDashboardSnapshot
@@ -107,10 +112,17 @@ internal fun MainScreen(
     val doubleColumnDisplay = uiState.doubleColumnDisplay
     val confirmRemove = uiState.confirmRemove
     val shareQRCodeBitmap = uiState.shareQRCodeBitmap
+    var selectedServerGuids by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
+    var quickSettingsTarget by remember { mutableStateOf<Pair<String, ProfileItem>?>(null) }
     val selectedGroupServersFlow = remember(uiState.selectedGroupId, mainViewModel) {
         mainViewModel.serversForGroup(uiState.selectedGroupId)
     }
     val selectedGroupServers by selectedGroupServersFlow.collectAsStateWithLifecycle()
+
+    LaunchedEffect(uiState.selectedGroupId) {
+        selectedServerGuids = emptySet()
+    }
 
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
@@ -377,6 +389,35 @@ internal fun MainScreen(
             onDismiss = { showSubscriptionUpdateDialog = false }
         )
     }
+    if (showDeleteSelectedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteSelectedConfirm = false },
+            title = { Text(stringResource(R.string.acc_delete)) },
+            text = { Text(stringResource(R.string.main_delete_selected_confirmation, selectedServerGuids.size)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteSelectedConfirm = false
+                    mainViewModel.removeSelectedServers(selectedServerGuids)
+                    selectedServerGuids = emptySet()
+                }) { Text(stringResource(R.string.acc_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteSelectedConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+    quickSettingsTarget?.let { (guid, profile) ->
+        MainQuickSettingsDialog(
+            profile = profile,
+            onDismiss = { quickSettingsTarget = null },
+            onSave = { updated ->
+                mainViewModel.saveQuickServerSettings(guid, updated)
+                quickSettingsTarget = null
+            },
+        )
+    }
 
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
@@ -405,6 +446,19 @@ internal fun MainScreen(
                     },
                     onSearchToggle = { show: Boolean -> showSearch = show },
                     onMenuClick = { scope.launch { drawerState.open() } },
+                    selectedCount = selectedServerGuids.size,
+                    onClearSelection = { selectedServerGuids = emptySet() },
+                    onSelectionAction = { action ->
+                        when (action) {
+                            MainSelectionAction.Copy -> {
+                                mainViewModel.copySelectedServers(selectedServerGuids)
+                                selectedServerGuids = emptySet()
+                            }
+                            MainSelectionAction.Delete -> showDeleteSelectedConfirm = true
+                            MainSelectionAction.RealPing -> mainViewModel.testSelectedServers(selectedServerGuids, onlyTcp = false)
+                            MainSelectionAction.TcpPing -> mainViewModel.testSelectedServers(selectedServerGuids, onlyTcp = true)
+                        }
+                    },
                     onAction = onAction,
                     onMoreMenuAction = { action ->
                         when (action) {
@@ -420,6 +474,12 @@ internal fun MainScreen(
                             MainMoreMenuAction.UpdateSubscriptions -> onAction(MainAction.UpdateSubscriptions)
                             MainMoreMenuAction.UpdateSubscriptionsMore -> showSubscriptionUpdateDialog = true
                         }
+                    },
+                    showServerActions = tab == MAIN_TAB_SERVERS && !fireVpnVirtualGroupSelected,
+                    title = when {
+                        fireVpnVirtualGroupSelected -> stringResource(R.string.main_firevpn_group_title)
+                        tab == MAIN_TAB_FIREVPN -> stringResource(R.string.firevpn_name)
+                        else -> null
                     },
                 )
             },
@@ -484,21 +544,33 @@ internal fun MainScreen(
                             } else {
                                 val group = groups.getOrNull(page) ?: return@HorizontalPager
                                 GroupPagerPage(
-                                    groupId = group.id,
-                                    mainViewModel = mainViewModel,
-                                    selectedGuid = selectedGuid,
-                                    locateTarget = uiState.locateTarget,
-                                    doubleColumnDisplay = doubleColumnDisplay,
-                                    searchQuery = searchQuery,
-                                    onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
-                                    onEditServer = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) },
-                                    onShareServer = { guid, profile ->
-                                        shareTarget = Triple(guid, profile, false)
-                                    },
-                                    onMoreServer = { guid, profile ->
-                                        shareTarget = Triple(guid, profile, true)
-                                    },
-                                    onRemoveServer = removeServer,
+                                groupId = group.id,
+                                mainViewModel = mainViewModel,
+                                selectedGuid = selectedGuid,
+                                locateTarget = uiState.locateTarget,
+                                doubleColumnDisplay = doubleColumnDisplay,
+                                searchQuery = searchQuery,
+                                selectedServerGuids = selectedServerGuids,
+                                onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
+                                onToggleSelection = { guid ->
+                                    showSearch = false
+                                    selectedServerGuids = if (guid in selectedServerGuids) {
+                                        selectedServerGuids - guid
+                                    } else {
+                                        selectedServerGuids + guid
+                                    }
+                                },
+                                onTestPing = { guid, onlyTcp ->
+                                    mainViewModel.testSelectedServers(setOf(guid), onlyTcp)
+                                },
+                                onQuickSettings = { guid, profile -> quickSettingsTarget = guid to profile },
+                                onEditServer = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) },
+                                onShareServer = { guid, profile ->
+                                    shareTarget = Triple(guid, profile, false)
+                                },
+                                onMoreServer = { guid, profile ->
+                                    shareTarget = Triple(guid, profile, true)
+                                },
                                     contentPadding = PaddingValues(
                                         start = 0.dp,
                                         top = 0.dp,

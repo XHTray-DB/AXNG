@@ -596,6 +596,17 @@
     <string name="sub_info_traffic" translatable="false">%1$s / %2$s</string>
     <string name="sub_info_unlimited">Unlimited</string>
 
+    <string name="main_subscription_used">Used</string>
+    <string name="main_subscription_expires">Expires: %1$s</string>
+    <string name="main_quick_settings">Quick settings</string>
+    <string name="main_invalid_final_mask">Enter a valid JSON object for finalMask.</string>
+    <string name="main_delete_selected_confirmation">Delete %1$d selected configurations?</string>
+    <string name="main_copy_selected">Copy selected configurations</string>
+    <string name="main_selected_count">%1$d selected</string>
+    <string name="main_real_delay_short">Real ping</string>
+    <string name="main_reorder_selected_servers">Reorder selected servers</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">Connect using</string>
     <string name="main_home_select_xray_server">Select Xray server</string>
     <string name="main_home_open_firevpn_servers">Open FireVPN server settings</string>
     <string name="main_home_all_servers">All servers</string>

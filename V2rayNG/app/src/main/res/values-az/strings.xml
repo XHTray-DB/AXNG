@@ -597,6 +597,17 @@
     <string name="sub_info_traffic" translatable="false">%1$s / %2$s</string>
     <string name="sub_info_unlimited">Limitsiz</string>
 
+    <string name="main_subscription_used">İstifadə olunub</string>
+    <string name="main_subscription_expires">Bitmə tarixi: %1$s</string>
+    <string name="main_quick_settings">Sürətli parametrlər</string>
+    <string name="main_invalid_final_mask">finalMask üçün düzgün JSON obyekti daxil edin.</string>
+    <string name="main_delete_selected_confirmation">%1$d seçilmiş konfiqurasiya silinsin?</string>
+    <string name="main_copy_selected">Seçilmiş konfiqurasiyaları kopyala</string>
+    <string name="main_selected_count">%1$d seçilib</string>
+    <string name="main_real_delay_short">Real ping</string>
+    <string name="main_reorder_selected_servers">Seçilmiş serverləri yenidən sırala</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">Qoşulma üsulu</string>
     <string name="main_home_select_xray_server">Xray serverini seç</string>
     <string name="main_home_open_firevpn_servers">FireVPN server parametrlərini aç</string>
     <string name="main_home_all_servers">Bütün serverlər</string>

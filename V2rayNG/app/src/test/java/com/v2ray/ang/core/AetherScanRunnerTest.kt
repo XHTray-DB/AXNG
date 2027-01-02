@@ -1,6 +1,8 @@
 package com.v2ray.ang.core
 
 import com.google.gson.JsonParser
+import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.enums.EConfigType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -88,5 +90,40 @@ class AetherScanRunnerTest {
         val valid = JsonParser.parseString("""{"protocol":"wg","address":"1.2.3.4","port":"443"}""").asJsonObject
         assertEquals(false, AetherRunner.flags(invalid).contains("--peer"))
         assertEquals(true, AetherRunner.flags(valid).contains("--peer"))
+    }
+
+    @Test
+    fun configuredAetherEndpointUsesTheRemotePeerInsteadOfTheLocalSocksBind() {
+        val profile = ProfileItem.create(EConfigType.AETHER).apply {
+            server = "127.0.0.1"
+            serverPort = "10819"
+            aetherConfig = """{"protocol":"wg","address":"1.2.3.4","port":"2408"}"""
+        }
+
+        assertEquals("1.2.3.4:2408", AetherRunner.configuredEndpointText(profile))
+        assertEquals(AetherRunner.ConfiguredEndpoint("1.2.3.4", 2408), AetherRunner.tcpingEndpoint(profile))
+    }
+
+    @Test
+    fun configuredAetherTwoHopEndpointsPreserveBothHopsAndTestTheOuterPeer() {
+        val profile = ProfileItem.create(EConfigType.AETHER).apply {
+            aetherConfig = """{"protocol":"gool","wiwOuter":"[2606:4700::1]:443","wiwInner":"1.2.3.4:2408"}"""
+        }
+
+        assertEquals("[2606:4700::1]:443 → 1.2.3.4:2408", AetherRunner.configuredEndpointText(profile))
+        assertEquals(AetherRunner.ConfiguredEndpoint("2606:4700::1", 443), AetherRunner.tcpingEndpoint(profile))
+    }
+
+    @Test
+    fun missingOrInvalidAetherEndpointIsNotDisplayedOrTcpTested() {
+        val profile = ProfileItem.create(EConfigType.AETHER).apply {
+            server = "127.0.0.1"
+            serverPort = "10819"
+            aetherConfig = """{"protocol":"wg","address":"1.2.3.4"}"""
+        }
+
+        assertEquals(emptyList<AetherRunner.ConfiguredEndpoint>(), AetherRunner.configuredEndpoints(profile))
+        assertNull(AetherRunner.configuredEndpointText(profile))
+        assertNull(AetherRunner.tcpingEndpoint(profile))
     }
 }

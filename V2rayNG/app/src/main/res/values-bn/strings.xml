@@ -595,6 +595,17 @@
     <string name="sub_info_open_page">সাবস্ক্রিপশন তথ্যের পাতা খুলুন</string>
     <string name="sub_info_unlimited">সীমাহীন</string>
 
+    <string name="main_subscription_used">ব্যবহৃত</string>
+    <string name="main_subscription_expires">মেয়াদ শেষ: %1$s</string>
+    <string name="main_quick_settings">দ্রুত সেটিংস</string>
+    <string name="main_invalid_final_mask">finalMask-এর জন্য একটি বৈধ JSON অবজেক্ট লিখুন।</string>
+    <string name="main_delete_selected_confirmation">%1$dটি নির্বাচিত কনফিগারেশন মুছবেন?</string>
+    <string name="main_copy_selected">নির্বাচিত কনফিগারেশন কপি করুন</string>
+    <string name="main_selected_count">%1$dটি নির্বাচিত</string>
+    <string name="main_real_delay_short">রিয়েল পিং</string>
+    <string name="main_reorder_selected_servers">নির্বাচিত সার্ভার পুনর্বিন্যাস করুন</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">সংযোগের পদ্ধতি</string>
     <string name="main_home_select_xray_server">Xray সার্ভার নির্বাচন করুন</string>
     <string name="main_home_open_firevpn_servers">FireVPN সার্ভার সেটিংস খুলুন</string>
     <string name="main_home_all_servers">সব সার্ভার</string>

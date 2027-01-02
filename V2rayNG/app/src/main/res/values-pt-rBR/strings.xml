@@ -595,6 +595,17 @@
     <string name="sub_info_unlimited">Ilimitado</string>
 
     <string name="title_pref_hysteria_port_hopping_interval">Intervalo de troca de portas (segundos ou mín-máx)</string>
+    <string name="main_subscription_used">Usado</string>
+    <string name="main_subscription_expires">Expira em: %1$s</string>
+    <string name="main_quick_settings">Configurações rápidas</string>
+    <string name="main_invalid_final_mask">Insira um objeto JSON válido para finalMask.</string>
+    <string name="main_delete_selected_confirmation">Excluir %1$d configurações selecionadas?</string>
+    <string name="main_copy_selected">Copiar configurações selecionadas</string>
+    <string name="main_selected_count">%1$d selecionado(s)</string>
+    <string name="main_real_delay_short">Ping real</string>
+    <string name="main_reorder_selected_servers">Reordenar servidores selecionados</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">Conectar usando</string>
     <string name="main_home_select_xray_server">Selecionar servidor Xray</string>
     <string name="main_home_open_firevpn_servers">Abrir configurações de servidores FireVPN</string>
     <string name="main_home_all_servers">Todos os servidores</string>

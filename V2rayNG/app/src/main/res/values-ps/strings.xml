@@ -505,6 +505,17 @@
     <string name="sub_info_open_support">د ملاتړ لینک پرانیستل</string>
     <string name="sub_info_open_page">د ګډون پاڼه پرانیستل</string>
     <string name="sub_info_unlimited">نامحدود</string>
+    <string name="main_subscription_used">کارول شوی</string>
+    <string name="main_subscription_expires">پای نېټه: %1$s</string>
+    <string name="main_quick_settings">چټک تنظیمات</string>
+    <string name="main_invalid_final_mask">د finalMask لپاره یو سم JSON څیز ولیکئ.</string>
+    <string name="main_delete_selected_confirmation">%1$d ټاکل شوي تشکیلات ړنګ کړئ؟</string>
+    <string name="main_copy_selected">ټاکل شوي تشکیلات کاپي کړئ</string>
+    <string name="main_selected_count">%1$d ټاکل شوي</string>
+    <string name="main_real_delay_short">ریښتینی پینګ</string>
+    <string name="main_reorder_selected_servers">ټاکل شوي سرورونه بیا تنظیم کړئ</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">د نښلېدو لاره</string>
     <string name="main_home_select_xray_server">د Xray سرور وټاکئ</string>
     <string name="main_home_open_firevpn_servers">د FireVPN سرور تنظیمات پرانیزئ</string>
     <string name="main_home_all_servers">ټول سرورونه</string>

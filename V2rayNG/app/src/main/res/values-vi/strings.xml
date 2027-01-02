@@ -593,6 +593,17 @@
     <string name="sub_info_open_page">Mở trang thông tin đăng ký</string>
     <string name="sub_info_unlimited">Không giới hạn</string>
 
+    <string name="main_subscription_used">Đã dùng</string>
+    <string name="main_subscription_expires">Hết hạn: %1$s</string>
+    <string name="main_quick_settings">Cài đặt nhanh</string>
+    <string name="main_invalid_final_mask">Nhập đối tượng JSON hợp lệ cho finalMask.</string>
+    <string name="main_delete_selected_confirmation">Xóa %1$d cấu hình đã chọn?</string>
+    <string name="main_copy_selected">Sao chép cấu hình đã chọn</string>
+    <string name="main_selected_count">Đã chọn %1$d</string>
+    <string name="main_real_delay_short">Ping thực</string>
+    <string name="main_reorder_selected_servers">Sắp xếp lại máy chủ đã chọn</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">Kết nối bằng</string>
     <string name="main_home_select_xray_server">Chọn máy chủ Xray</string>
     <string name="main_home_open_firevpn_servers">Mở cài đặt máy chủ FireVPN</string>
     <string name="main_home_all_servers">Tất cả máy chủ</string>

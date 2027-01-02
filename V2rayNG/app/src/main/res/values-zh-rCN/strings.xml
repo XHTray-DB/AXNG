@@ -593,6 +593,17 @@
     <string name="sub_info_open_page">打开订阅信息页面</string>
     <string name="sub_info_unlimited">无限制</string>
 
+    <string name="main_subscription_used">已用</string>
+    <string name="main_subscription_expires">到期时间：%1$s</string>
+    <string name="main_quick_settings">快速设置</string>
+    <string name="main_invalid_final_mask">请输入有效的 finalMask JSON 对象。</string>
+    <string name="main_delete_selected_confirmation">删除选中的 %1$d 个配置？</string>
+    <string name="main_copy_selected">复制选中的配置</string>
+    <string name="main_selected_count">已选择 %1$d 个</string>
+    <string name="main_real_delay_short">真实延迟</string>
+    <string name="main_reorder_selected_servers">重新排列选中的服务器</string>
+    <string name="main_tcp_delay_short">TCP</string>
+    <string name="main_home_connect_using">连接方式</string>
     <string name="main_home_select_xray_server">选择 Xray 服务器</string>
     <string name="main_home_open_firevpn_servers">打开 FireVPN 服务器设置</string>
     <string name="main_home_all_servers">所有服务器</string>

@@ -48,4 +48,17 @@ class ListExtTest {
         assertFalse(storedOrder.moveGuid("a", "a"))
         assertEquals(listOf("hidden1", "a", "b", "hidden2"), storedOrder)
     }
+
+    @Test
+    fun moveItems_movesSelectedItemsTogetherInOriginalOrder() {
+        val items = mutableListOf("a", "b", "c", "d", "e")
+
+        assertTrue(items.moveItems(setOf("b", "d"), "b", "e") { it })
+        assertEquals(listOf("a", "c", "e", "b", "d"), items)
+
+        assertTrue(items.moveItems(setOf("b", "d"), "d", "a") { it })
+        assertEquals(listOf("b", "d", "a", "c", "e"), items)
+        assertFalse(items.moveItems(setOf("b", "d"), "b", "d") { it })
+        assertEquals(listOf("b", "d", "a", "c", "e"), items)
+    }
 }

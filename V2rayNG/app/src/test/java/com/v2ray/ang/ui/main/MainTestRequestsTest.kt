@@ -1,6 +1,10 @@
 package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.ui.mobile.main.MainTestRequests
+import com.v2ray.ang.ui.mobile.main.ServerTestDelays
+import com.v2ray.ang.ui.mobile.main.clearServerTestDelayForTarget
+import com.v2ray.ang.ui.mobile.main.selectServerTestTargets
+import com.v2ray.ang.ui.mobile.main.updateServerTestDelays
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -72,5 +76,51 @@ class MainTestRequestsTest {
         assertTrue(requests.isTesting)
         assertEquals(bulk, requests.completeBulk(bulk.id))
         assertFalse(requests.isTesting)
+    }
+
+    @Test
+    fun bulkRequestRetainsWhetherItIsTcpOnly() {
+        val requests = MainTestRequests()
+        assertFalse(requests.beginBulk("group", onlyTcp = false).onlyTcp)
+        requests.cancelBulk()
+        assertTrue(requests.beginBulk("group", onlyTcp = true).onlyTcp)
+    }
+
+    @Test
+    fun tcpAndRealResultsUpdateIndependentFields() {
+        val initial = ServerTestDelays(realPingMillis = 42, tcpPingMillis = 17)
+        assertEquals(
+            ServerTestDelays(realPingMillis = 42, tcpPingMillis = 88),
+            updateServerTestDelays(initial, resultMillis = 88, onlyTcp = true),
+        )
+        assertEquals(
+            ServerTestDelays(realPingMillis = 93, tcpPingMillis = 17),
+            updateServerTestDelays(initial, resultMillis = 93, onlyTcp = false),
+        )
+    }
+
+    @Test
+    fun selectedTestClearsOnlyItsResultAndLeavesUnselectedResultsUntouched() {
+        val initial = ServerTestDelays(realPingMillis = 42, tcpPingMillis = 17)
+        assertEquals(
+            initial,
+            clearServerTestDelayForTarget(initial, isTarget = false, onlyTcp = true),
+        )
+        assertEquals(
+            ServerTestDelays(realPingMillis = 42, tcpPingMillis = 0),
+            clearServerTestDelayForTarget(initial, isTarget = true, onlyTcp = true),
+        )
+        assertEquals(
+            ServerTestDelays(realPingMillis = 0, tcpPingMillis = 17),
+            clearServerTestDelayForTarget(initial, isTarget = true, onlyTcp = false),
+        )
+    }
+
+    @Test
+    fun selectedPingTargetsExcludeUnselectedServersAndKeepListOrder() {
+        assertEquals(
+            listOf("b", "d"),
+            selectServerTestTargets(listOf("a", "b", "c", "d"), setOf("d", "b")),
+        )
     }
 }
