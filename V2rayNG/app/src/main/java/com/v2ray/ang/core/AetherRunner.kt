@@ -70,7 +70,12 @@ object AetherRunner {
 
     /** Explicit remote peers configured in the profile; the local SOCKS bind is never included. */
     fun configuredEndpoints(profile: ProfileItem): List<ConfiguredEndpoint> {
-        val cfg = JsonUtil.parseString(profile.aetherConfig) ?: return emptyList()
+        if (profile.aetherConfig.isBlank()) return emptyList()
+        val cfg = try {
+            JsonUtil.parseString(profile.aetherConfig)
+        } catch (_: Exception) {
+            null
+        } ?: return emptyList()
         val protocol = str(cfg, "protocol", "wg")
         val rawEndpoints = if (protocol in setOf("gool", "gool-classic", "mim")) {
             listOf(str(cfg, "wiwOuter"), str(cfg, "wiwInner"))

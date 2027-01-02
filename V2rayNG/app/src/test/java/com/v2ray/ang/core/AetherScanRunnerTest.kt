@@ -111,6 +111,11 @@ class AetherScanRunnerTest {
         assertEquals(emptyList<AetherRunner.ConfiguredEndpoint>(), AetherRunner.configuredEndpoints(profile))
         assertNull(AetherRunner.configuredEndpointText(profile))
         assertNull(AetherRunner.tcpingEndpoint(profile))
+
+        profile.aetherConfig = "{malformed"
+        assertEquals(emptyList<AetherRunner.ConfiguredEndpoint>(), AetherRunner.configuredEndpoints(profile))
+        assertNull(AetherRunner.configuredEndpointText(profile))
+        assertNull(AetherRunner.tcpingEndpoint(profile))
     }
 
     @Test
