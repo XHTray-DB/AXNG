@@ -70,7 +70,7 @@ jobs:
           esac
         elif [[ "$SIGN_WITH_RELEASE_KEY" == "true" ]]; then
           if [[ "$GITHUB_REF" == "refs/heads/task/axng-v2.6.7-latest" ]]; then
-            [[ "$PUBLISH_RELEASE" == "false" && "$RELEASE_TAG" == "v2.6.7" && "$SOURCE_COMMIT" == "c93affbb6fd3b7c4fce1ce1ef2639340575194f3" ]] || { echo 'Build-only signing on task/axng-v2.6.7-latest is pinned to v2.6.7 source c93affbb6fd3b7c4fce1ce1ef2639340575194f3'; exit 1; }
+            [[ "$PUBLISH_RELEASE" == "false" && "$RELEASE_TAG" == "v2.6.7" && "$SOURCE_COMMIT" == "0c38570727e5621530aa953ec67b1040e5e30a12" ]] || { echo 'Build-only signing on task/axng-v2.6.7-latest is pinned to v2.6.7 source 0c38570727e5621530aa953ec67b1040e5e30a12'; exit 1; }
           else
             [[ "$GITHUB_REF" == "refs/heads/task/axng-v2.5.0-clean-20261228" ]] || { echo 'Build-only release signing is restricted to the exact allowlisted test branch'; exit 1; }
             if [[ "$RELEASE_TAG" == "v2.5.4" ]]; then
@@ -350,7 +350,7 @@ jobs:
         java-version: '21'
 
     - name: Check Android signing secret presence only
-      if: ${{ github.event_name == 'workflow_dispatch' && ((github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' && (inputs.sign_with_release_key == true || inputs.publish_release == true)) || (github.ref == 'refs/heads/task/axng-v2.6.7-latest' && inputs.publish_release == false && inputs.sign_with_release_key == true && inputs.release_tag == 'v2.6.7' && inputs.source_commit == 'c93affbb6fd3b7c4fce1ce1ef2639340575194f3')) }}
+      if: ${{ github.event_name == 'workflow_dispatch' && ((github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' && (inputs.sign_with_release_key == true || inputs.publish_release == true)) || (github.ref == 'refs/heads/task/axng-v2.6.7-latest' && inputs.publish_release == false && inputs.sign_with_release_key == true && inputs.release_tag == 'v2.6.7' && inputs.source_commit == '0c38570727e5621530aa953ec67b1040e5e30a12')) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -408,7 +408,7 @@ jobs:
         fi
 
     - name: Sign build-only APKs with the original release key
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && ((github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228') || (github.ref == 'refs/heads/task/axng-v2.6.7-latest' && inputs.release_tag == 'v2.6.7' && inputs.source_commit == 'c93affbb6fd3b7c4fce1ce1ef2639340575194f3')) }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && ((github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228') || (github.ref == 'refs/heads/task/axng-v2.6.7-latest' && inputs.release_tag == 'v2.6.7' && inputs.source_commit == '0c38570727e5621530aa953ec67b1040e5e30a12')) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -555,7 +555,7 @@ jobs:
         done
 
     - name: Verify v2.6.7 build-only APK names and version
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == false && inputs.sign_with_release_key == true && inputs.release_tag == 'v2.6.7' && inputs.source_commit == 'c93affbb6fd3b7c4fce1ce1ef2639340575194f3' && github.ref == 'refs/heads/task/axng-v2.6.7-latest' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == false && inputs.sign_with_release_key == true && inputs.release_tag == 'v2.6.7' && inputs.source_commit == '0c38570727e5621530aa953ec67b1040e5e30a12' && github.ref == 'refs/heads/task/axng-v2.6.7-latest' }}
       run: |
         set -euo pipefail
         APK_DIR="$GITHUB_WORKSPACE/V2rayNG/app/build/outputs/apk"
