@@ -1,6 +1,7 @@
 package com.v2ray.ang.core
 
 import com.google.gson.JsonParser
+import com.v2ray.ang.dto.entities.ProfileItem
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -81,6 +82,46 @@ class AetherScanRunnerTest {
         assertNull(AetherRunner.endpoint("[1:2:3:4:5:6:7::8]:443"))
         assertEquals("[2606:4700::1]:443", AetherRunner.endpoint("[2606:4700::1]:443"))
     }
+
+    @Test
+    fun configuredAetherPeersUseRemoteAddressAndKeepIpv6Formatting() {
+        val profile = aetherProfile(
+            """{"protocol":"gool","wiwOuter":"192.0.2.1:443","wiwInner":"[2606:4700::1]:8443"}""",
+        )
+
+        assertEquals(
+            listOf(
+                AetherRunner.ConfiguredEndpoint("192.0.2.1", 443),
+                AetherRunner.ConfiguredEndpoint("2606:4700::1", 8443),
+            ),
+            AetherRunner.configuredEndpoints(profile),
+        )
+        assertEquals("192.0.2.1:443 → [2606:4700::1]:8443", AetherRunner.configuredEndpointText(profile))
+        assertEquals(AetherRunner.ConfiguredEndpoint("192.0.2.1", 443), AetherRunner.tcpingEndpoint(profile))
+    }
+
+    @Test
+    fun configuredAetherPeerNeverFallsBackToTheLocalSocksListener() {
+        val profile = aetherProfile("").apply {
+            server = "127.0.0.1"
+            serverPort = "10819"
+        }
+
+        assertEquals(emptyList<AetherRunner.ConfiguredEndpoint>(), AetherRunner.configuredEndpoints(profile))
+        assertNull(AetherRunner.configuredEndpointText(profile))
+        assertNull(AetherRunner.tcpingEndpoint(profile))
+    }
+
+    @Test
+    fun invalidConfiguredAetherPeersAreNotDisplayedOrProbed() {
+        val profile = aetherProfile("""{"protocol":"wg","address":"999.1.2.3","port":"65536"}""")
+
+        assertEquals(emptyList<AetherRunner.ConfiguredEndpoint>(), AetherRunner.configuredEndpoints(profile))
+        assertNull(AetherRunner.configuredEndpointText(profile))
+        assertNull(AetherRunner.tcpingEndpoint(profile))
+    }
+
+    private fun aetherProfile(config: String) = ProfileItem().apply { aetherConfig = config }
 
     @Test
     fun commandBuilderRejectsInvalidFixedPeer() {

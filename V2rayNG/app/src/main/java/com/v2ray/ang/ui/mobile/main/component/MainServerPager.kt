@@ -55,9 +55,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
+import com.v2ray.ang.core.AetherRunner
 import com.v2ray.ang.dto.LocateTarget
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.ServersCache
+import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.moveItems
 import com.v2ray.ang.extension.nullIfBlank
@@ -84,6 +86,7 @@ internal data class ServerRowUiModel(
     val testDelayMillis: Long,
     val tcpTestDelayMillis: Long,
     val subscriptionBadge: String,
+    val showTcpTestResult: Boolean = true,
 )
 
 internal data class ServerGroupUiState(
@@ -116,16 +119,25 @@ internal fun buildServerRowUiModel(
     subscriptionRemarks: String,
 ): ServerRowUiModel {
     val profile = server.profile
+    val aetherEndpointText = if (profile.configType == EConfigType.AETHER) {
+        AetherRunner.configuredEndpointText(profile)
+    } else {
+        null
+    }
     return ServerRowUiModel(
         guid = server.guid,
         profile = profile,
         remarks = profile.remarks,
-        statistics = profile.description.nullIfBlank()
-            ?: AngConfigManager.generateDescription(profile),
+        statistics = if (profile.configType == EConfigType.AETHER) {
+            aetherEndpointText.orEmpty()
+        } else {
+            profile.description.nullIfBlank() ?: AngConfigManager.generateDescription(profile)
+        },
         typeDescription = serverProtocolDescription(profile),
         testDelayMillis = server.testDelayMillis,
         tcpTestDelayMillis = server.tcpTestDelayMillis,
         subscriptionBadge = subscriptionRemarks.firstOrNull()?.toString().orEmpty(),
+        showTcpTestResult = profile.configType != EConfigType.AETHER || aetherEndpointText != null,
     )
 }
 
@@ -565,8 +577,10 @@ private fun ServerListItem(
                             Modifier.size(22.dp),
                         )
                     }
-                    IconButton(onClick = { actions.testPing(row.guid, true) }, Modifier.size(36.dp)) {
-                        Text("⚡️", style = MaterialTheme.typography.titleMedium)
+                    if (row.showTcpTestResult) {
+                        IconButton(onClick = { actions.testPing(row.guid, true) }, Modifier.size(36.dp)) {
+                            Text("⚡️", style = MaterialTheme.typography.titleMedium)
+                        }
                     }
                     IconButton(onClick = { actions.quickSettings(row.guid, row.profile) }, Modifier.size(36.dp)) {
                         Icon(
@@ -613,17 +627,19 @@ private fun ServerListItem(
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text(
-                            stringResource(R.string.main_tcp_delay_short),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            tcpResult,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (row.tcpTestDelayMillis < 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
-                        )
+                    if (row.showTcpTestResult) {
+                        Column {
+                            Text(
+                                stringResource(R.string.main_tcp_delay_short),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                tcpResult,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (row.tcpTestDelayMillis < 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                            )
+                        }
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(

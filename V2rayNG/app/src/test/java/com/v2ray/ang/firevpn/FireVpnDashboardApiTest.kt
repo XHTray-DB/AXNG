@@ -106,6 +106,29 @@ class FireVpnDashboardApiTest {
     }
 
     @Test
+    fun fireVpnConfigsGroupRequiresAnActiveEnabledReadyAccount() {
+        fun account(active: Boolean = true, enabled: Boolean = true, status: String = "ready") = FireVpnAccount(
+            id = "account-id",
+            email = "",
+            name = "",
+            enabled = enabled,
+            active = active,
+            status = status,
+            reasonCode = "",
+            quotaUnlimited = false,
+            quotaLimitBytes = 0L,
+            quotaRemainingBytes = 0L,
+            quotaResetAtMillis = null,
+        )
+
+        assertTrue(fireVpnHasActiveReadyAccount(listOf(account())))
+        assertFalse(fireVpnHasActiveReadyAccount(listOf(account(active = false))))
+        assertFalse(fireVpnHasActiveReadyAccount(listOf(account(enabled = false))))
+        assertFalse(fireVpnHasActiveReadyAccount(listOf(account(status = "needs_sign_in"))))
+        assertFalse(fireVpnHasActiveReadyAccount(emptyList()))
+    }
+
+    @Test
     fun switchThresholdUsesOnlyAValidValueReportedByTheApiOrSettings() {
         assertEquals(
             87,

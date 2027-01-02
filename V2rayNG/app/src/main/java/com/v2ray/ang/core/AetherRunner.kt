@@ -63,6 +63,45 @@ object AetherRunner {
         return value.takeIf { Utils.isPureIpAddress(host) && port in 1..65535 }
     }
 
+    data class ConfiguredEndpoint(val address: String, val port: Int) {
+        val authority: String
+            get() = "${if (address.contains(':')) "[$address]" else address}:$port"
+    }
+
+    /** Explicit remote peers configured in the profile; the local SOCKS bind is never included. */
+    fun configuredEndpoints(profile: ProfileItem): List<ConfiguredEndpoint> {
+        val cfg = JsonUtil.parseString(profile.aetherConfig) ?: return emptyList()
+        val protocol = str(cfg, "protocol", "wg")
+        val rawEndpoints = if (protocol in setOf("gool", "gool-classic", "mim")) {
+            listOf(str(cfg, "wiwOuter"), str(cfg, "wiwInner"))
+        } else {
+            val address = str(cfg, "address").let {
+                if (it.contains(':') && !it.startsWith("[")) "[$it]" else it
+            }
+            val port = str(cfg, "port")
+            listOf(if (address.isNotEmpty() && port.isNotEmpty()) "$address:$port" else "")
+        }
+        return rawEndpoints.mapNotNull(::parseConfiguredEndpoint).distinctBy { it.authority }
+    }
+
+    fun configuredEndpointText(profile: ProfileItem): String? =
+        configuredEndpoints(profile).takeIf { it.isNotEmpty() }
+            ?.joinToString(" → ") { it.authority }
+
+    /** First configured hop is the directly reachable target for the card's TCP test. */
+    fun tcpingEndpoint(profile: ProfileItem): ConfiguredEndpoint? = configuredEndpoints(profile).firstOrNull()
+
+    private fun parseConfiguredEndpoint(raw: String): ConfiguredEndpoint? {
+        val value = endpoint(raw) ?: return null
+        val port = value.substringAfterLast(':').toIntOrNull() ?: return null
+        val address = if (value.startsWith("[")) {
+            value.substringAfter('[').substringBefore(']')
+        } else {
+            value.substringBeforeLast(':')
+        }
+        return ConfiguredEndpoint(address, port)
+    }
+
     private fun on(cfg: JsonObject?, key: String) = str(cfg, key) == "true"
 
     /** Command-line flags (without the binary) for the given form values; [exitPort] makes Aether dial through Xray. */

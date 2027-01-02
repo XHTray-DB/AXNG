@@ -1,6 +1,7 @@
 package com.v2ray.ang.service
 
 import android.content.Context
+import com.v2ray.ang.core.AetherRunner
 import com.v2ray.ang.core.CoreConfigManager
 import com.v2ray.ang.core.CoreNativeManager
 import com.v2ray.ang.dto.RealPingEvent
@@ -111,6 +112,7 @@ class RealPingWorkerService(
         if (!config.configType.isComplexType()
             && config.configType != EConfigType.HYSTERIA2
             && config.configType != EConfigType.WIREGUARD
+            && config.configType != EConfigType.AETHER
             && config.alpn?.startsWith("h3") != true
             && config.server.isNotNullEmpty()
             && config.serverPort?.toIntOrNull() != null
@@ -136,6 +138,10 @@ class RealPingWorkerService(
         val retFailure = -1L
 
         val config = MmkvManager.decodeServerConfig(guid) ?: return retFailure
+        if (config.configType == EConfigType.AETHER) {
+            val endpoint = AetherRunner.tcpingEndpoint(config) ?: return 0L
+            return SpeedtestManager.socketConnectTime(endpoint.address, endpoint.port, 1000)
+        }
         val rawCustomConfig = if (config.configType == EConfigType.CUSTOM) {
             MmkvManager.decodeServerRaw(guid)
         } else {

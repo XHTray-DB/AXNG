@@ -39,6 +39,9 @@ internal fun mainConnectionEngineFromPreference(value: String?): MainConnectionE
         MainConnectionEngine.XRAY
     }
 
+internal fun mainConnectionEngineForSelectedConfigType(fireVpnGroupSelected: Boolean): MainConnectionEngine =
+    if (fireVpnGroupSelected) MainConnectionEngine.FIREVPN else MainConnectionEngine.XRAY
+
 internal fun mainConnectionEngineIsActive(
     engine: MainConnectionEngine,
     xrayRunning: Boolean,

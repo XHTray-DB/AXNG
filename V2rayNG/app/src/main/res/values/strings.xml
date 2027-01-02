@@ -640,6 +640,21 @@
     <string name="main_home_switch_to">Switch to %1$s</string>
     <string name="main_home_xray_starting">Xray is starting…</string>
     <string name="main_home_firevpn_starting">FireVPN is starting…</string>
+    <string name="main_firevpn_group_title">FireVPN locations</string>
+    <string name="main_firevpn_group_description">Choose a location for your active FireVPN account.</string>
+    <string name="main_firevpn_locations_loading">Loading locations…</string>
+    <string name="main_firevpn_locations_unavailable">FireVPN locations are unavailable.</string>
+    <string name="main_firevpn_locations_retry">Retry</string>
+    <string name="main_firevpn_location_recommended">Recommended</string>
+    <string name="main_firevpn_location_recommended_subtitle">Choose a location recommended for your connection.</string>
+    <string name="main_firevpn_location_fastest">Fastest</string>
+    <string name="main_firevpn_location_fastest_subtitle">Automatically choose the lowest-latency location.</string>
+    <string name="main_firevpn_locations_search">Search locations</string>
+    <string name="main_firevpn_locations_empty">No FireVPN locations are available.</string>
+    <string name="main_firevpn_locations_no_match">No locations match your search.</string>
+    <string name="main_firevpn_location_city_name">%1$s — %2$s</string>
+    <string name="main_firevpn_location_provider_recommended">Recommended</string>
+    <string name="main_firevpn_location_delay">%1$d ms</string>
 
     <string name="action_exit">Exit</string>
     <string name="action_back">Back</string>

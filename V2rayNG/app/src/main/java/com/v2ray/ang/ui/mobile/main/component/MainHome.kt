@@ -84,7 +84,6 @@ internal fun MainHome(
     isVpnMode: Boolean,
     allowLanSharing: Boolean,
     onSelectServer: (String) -> Unit,
-    onSelectEngine: (MainConnectionEngine) -> Unit,
     onToggle: () -> Unit,
     onToggleMode: () -> Unit,
     onToggleLanSharing: () -> Unit,
@@ -198,12 +197,6 @@ internal fun MainHome(
             )
         }
 
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            MainEngineSelector(selected = selectedEngine, onSelect = onSelectEngine)
-        }
         Spacer(Modifier.height(8.dp))
 
         MainHomeServerSwitcher(

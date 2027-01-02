@@ -83,9 +83,11 @@ fun GroupTabBar(
     selectedTabIndex: Int,
     mainViewModel: MainViewModel,
     onTabClick: (Int) -> Unit,
+    fireVpnGroupVisible: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val selectedIndex = selectedTabIndex.coerceIn(0, groups.lastIndex)
+    val tabCount = groups.size + if (fireVpnGroupVisible) 1 else 0
+    val selectedIndex = selectedTabIndex.coerceIn(0, (tabCount - 1).coerceAtLeast(0))
     val colors = MaterialTheme.colorScheme
     // The plain surface color equals the screen background in dark mode, so the bar needs its own tone there.
     val dark = colors.surface.luminance() < 0.5f
@@ -125,11 +127,55 @@ fun GroupTabBar(
                                 )
                             }
                         }
+                        if (fireVpnGroupVisible) {
+                            key("firevpn-fixed-group") {
+                                FireVpnGroupTabItem(
+                                    selected = selectedIndex == groups.size,
+                                    onClick = { onTabClick(groups.size) },
+                                )
+                            }
+                        }
                     }
                 }
             }
-            SubscriptionUsageIndicator(groups.getOrNull(selectedIndex)?.id)
+            SubscriptionUsageIndicator(groups.getOrNull(selectedIndex)?.id.takeIf { selectedIndex < groups.size })
         }
+    }
+}
+
+@Composable
+private fun FireVpnGroupTabItem(selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val bringIntoView = remember { BringIntoViewRequester() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val marginPx = with(LocalDensity.current) { SELECTED_TAB_MARGIN.toPx() }
+
+    LaunchedEffect(selected, size) {
+        if (selected && size != IntSize.Zero) {
+            bringIntoView.bringIntoView(Rect(-marginPx, 0f, size.width + marginPx, size.height.toFloat()))
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .bringIntoViewRequester(bringIntoView)
+            .onSizeChanged { size = it }
+            .clip(CircleShape)
+            .background(if (selected) colors.secondary.copy(alpha = 0.14f) else Color.Transparent)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.main_firevpn_group_title),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = if (selected) colors.secondary else colors.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

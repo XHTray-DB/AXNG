@@ -44,7 +44,9 @@ fun MainTopBar(
     onClearSelection: () -> Unit,
     onSelectionAction: (MainSelectionAction) -> Unit,
     onAction: (MainAction) -> Unit,
-    onMoreMenuAction: (MainMoreMenuAction) -> Unit
+    onMoreMenuAction: (MainMoreMenuAction) -> Unit,
+    title: String? = null,
+    showServerActions: Boolean = true,
 ) {
     var showImportMenu by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
@@ -57,10 +59,10 @@ fun MainTopBar(
     val selecting = selectedCount > 0
     AppTopBar(
         title = if (selecting) stringResource(R.string.main_selected_count, selectedCount)
-        else stringResource(R.string.title_server),
+        else title ?: stringResource(R.string.title_server),
         onBackClick = {},
         isLoading = isLoading,
-        isSearchActive = showSearch && !selecting,
+        isSearchActive = showSearch && !selecting && showServerActions,
         searchQuery = searchQuery,
         onSearchQueryChange = onSearchQueryChange,
         onSearchClose = onSearchClose,
@@ -70,7 +72,7 @@ fun MainTopBar(
                 IconButton(onClick = onClearSelection) {
                     Icon(painterResource(R.drawable.ic_arrow_back_24dp), contentDescription = stringResource(R.string.acc_back))
                 }
-            } else if (showSearch) {
+            } else if (showServerActions && showSearch) {
                 IconButton(onClick = onSearchClose) {
                     Icon(painterResource(R.drawable.ic_arrow_back_24dp), contentDescription = stringResource(R.string.acc_back))
                 }
@@ -94,12 +96,12 @@ fun MainTopBar(
                 IconButton(onClick = { onSelectionAction(MainSelectionAction.TcpPing) }) {
                     Text("⚡️", style = MaterialTheme.typography.titleMedium)
                 }
-            } else if (!showSearch) {
+            } else if (showServerActions && !showSearch) {
                 IconButton(onClick = { onSearchToggle(true) }) {
                     Icon(painterResource(R.drawable.ic_search_24dp), contentDescription = stringResource(R.string.acc_search))
                 }
             }
-            if (!selecting) {
+            if (!selecting && showServerActions) {
                 Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
                     IconButton(onClick = { showImportMenu = true }) {
                         Icon(painterResource(R.drawable.ic_add_24dp), contentDescription = stringResource(R.string.acc_add))

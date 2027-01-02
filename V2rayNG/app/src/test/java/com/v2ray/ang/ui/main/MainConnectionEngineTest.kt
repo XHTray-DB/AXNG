@@ -5,6 +5,7 @@ import com.v2ray.ang.ui.mobile.main.component.MainConnectOrbState
 import com.v2ray.ang.ui.mobile.main.component.MainHomeSpeedRates
 import com.v2ray.ang.ui.mobile.main.component.fireVpnConnectionLabel
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineFromPreference
+import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineForSelectedConfigType
 import com.v2ray.ang.ui.mobile.main.component.mainConnectionEngineIsActive
 import com.v2ray.ang.ui.mobile.main.component.mainConnectOrbState
 import com.v2ray.ang.ui.mobile.main.component.mainHomeSpeedRates
@@ -25,6 +26,12 @@ class MainConnectionEngineTest {
     fun fireVpnPreferenceSelectsFireVpnCaseInsensitively() {
         assertEquals(MainConnectionEngine.FIREVPN, mainConnectionEngineFromPreference("firevpn"))
         assertEquals(MainConnectionEngine.FIREVPN, mainConnectionEngineFromPreference("FIREVPN"))
+    }
+
+    @Test
+    fun engineFollowsTheSelectedConfigsGroup() {
+        assertEquals(MainConnectionEngine.XRAY, mainConnectionEngineForSelectedConfigType(false))
+        assertEquals(MainConnectionEngine.FIREVPN, mainConnectionEngineForSelectedConfigType(true))
     }
 
     @Test
