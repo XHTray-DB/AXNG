@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: v2.5.3/v2.6.0/v2.6.5 public releases, or exact v2.5.4/v2.6.1/v2.6.2/v2.6.3/v2.6.4/v2.6.5 build-only test tags
+        description: v2.5.3/v2.6.0/v2.6.5 public releases, or exact v2.5.4/v2.6.1/v2.6.2/v2.6.3/v2.6.4/v2.6.5/v2.6.7 build-only test tags
         required: true
         type: string
         default: v2.5.3
@@ -69,26 +69,30 @@ jobs:
             *) echo 'Release tag must be v2.5.3, v2.6.0, or v2.6.5'; exit 1 ;;
           esac
         elif [[ "$SIGN_WITH_RELEASE_KEY" == "true" ]]; then
-          [[ "$GITHUB_REF" == "refs/heads/task/axng-v2.5.0-clean-20261228" ]] || { echo 'Build-only release signing is restricted to task/axng-v2.5.0-clean-20261228'; exit 1; }
-          if [[ "$RELEASE_TAG" == "v2.5.4" ]]; then
-            [[ "$SOURCE_COMMIT" == "cb83ea6bdebad0b64a8c394bac470423be3acde3" ]] || { echo 'Build-only signing is pinned to v2.5.4 source cb83ea6bdebad0b64a8c394bac470423be3acde3'; exit 1; }
-          elif [[ "$RELEASE_TAG" == "v2.5.3" ]]; then
-            [[ "$SOURCE_COMMIT" == "349a863cb8916a85fe9cc4782f891df7a10f91b6" ]] || { echo 'Build-only signing is pinned to v2.5.3 source 349a863cb8916a85fe9cc4782f891df7a10f91b6'; exit 1; }
-          elif [[ "$RELEASE_TAG" == "v2.6.0" ]]; then
-            [[ "$SOURCE_COMMIT" == "7297a882015b3e3cb90b3d9b15ef1d11cf9793d6" ]] || { echo 'Build-only signing is pinned to v2.6.0 source 7297a882015b3e3cb90b3d9b15ef1d11cf9793d6'; exit 1; }
-          elif [[ "$RELEASE_TAG" == "v2.6.1" ]]; then
-            [[ "$SOURCE_COMMIT" == "2997674b79e497f2a42d7a9aecdabfaa619b503c" ]] || { echo 'Build-only signing is pinned to v2.6.1 source 2997674b79e497f2a42d7a9aecdabfaa619b503c'; exit 1; }
-          elif [[ "$RELEASE_TAG" == "v2.6.2" ]]; then
-            [[ "$SOURCE_COMMIT" == "1b254be5df1c83aaf2a4e744a8c554edd43e2205" ]] || { echo 'Build-only signing is pinned to v2.6.2 source 1b254be5df1c83aaf2a4e744a8c554edd43e2205'; exit 1; }
-          elif [[ "$RELEASE_TAG" == "v2.6.3" ]]; then
-            [[ "$SOURCE_COMMIT" == "c10303a542173e5b9b266bde8136fe973b396960" || "$SOURCE_COMMIT" == "e3efeb23e1d16cab9813f7f2fe070416418ed4ed" ]] || { echo 'Build-only signing is pinned to the diagnostic v2.6.3 source or this TCP-Spoofing TTL test commit'; exit 1; }
-          elif [[ "$RELEASE_TAG" == "v2.6.4" ]]; then
-            [[ "$SOURCE_COMMIT" == "d5b020cee1d2b9b03df3138d310c48e9d952a3ab" ]] || { echo 'Build-only signing is pinned to the exact v2.6.4 test source commit'; exit 1; }
-          elif [[ "$RELEASE_TAG" == "v2.6.5" ]]; then
-            [[ "$SOURCE_COMMIT" == "d1a45317e6293365fbe04c98226148d8d0db49c1" ]] || { echo 'Build-only signing is pinned to the exact v2.6.5 source commit'; exit 1; }
+          if [[ "$GITHUB_REF" == "refs/heads/task/axng-v2.6.7-latest" ]]; then
+            [[ "$PUBLISH_RELEASE" == "false" && "$RELEASE_TAG" == "v2.6.7" && "$SOURCE_COMMIT" == "405d51f01eb1d4af39651ba329bed5ddf3d2172c" ]] || { echo 'Build-only signing on task/axng-v2.6.7-latest is pinned to v2.6.7 source 405d51f01eb1d4af39651ba329bed5ddf3d2172c'; exit 1; }
           else
-            echo 'Build-only signing is limited to v2.5.3, v2.6.0 and the exact v2.5.4/v2.6.1/v2.6.2/v2.6.3/v2.6.4/v2.6.5 test builds'
-            exit 1
+            [[ "$GITHUB_REF" == "refs/heads/task/axng-v2.5.0-clean-20261228" ]] || { echo 'Build-only release signing is restricted to the exact allowlisted test branch'; exit 1; }
+            if [[ "$RELEASE_TAG" == "v2.5.4" ]]; then
+              [[ "$SOURCE_COMMIT" == "cb83ea6bdebad0b64a8c394bac470423be3acde3" ]] || { echo 'Build-only signing is pinned to v2.5.4 source cb83ea6bdebad0b64a8c394bac470423be3acde3'; exit 1; }
+            elif [[ "$RELEASE_TAG" == "v2.5.3" ]]; then
+              [[ "$SOURCE_COMMIT" == "349a863cb8916a85fe9cc4782f891df7a10f91b6" ]] || { echo 'Build-only signing is pinned to v2.5.3 source 349a863cb8916a85fe9cc4782f891df7a10f91b6'; exit 1; }
+            elif [[ "$RELEASE_TAG" == "v2.6.0" ]]; then
+              [[ "$SOURCE_COMMIT" == "7297a882015b3e3cb90b3d9b15ef1d11cf9793d6" ]] || { echo 'Build-only signing is pinned to v2.6.0 source 7297a882015b3e3cb90b3d9b15ef1d11cf9793d6'; exit 1; }
+            elif [[ "$RELEASE_TAG" == "v2.6.1" ]]; then
+              [[ "$SOURCE_COMMIT" == "2997674b79e497f2a42d7a9aecdabfaa619b503c" ]] || { echo 'Build-only signing is pinned to v2.6.1 source 2997674b79e497f2a42d7a9aecdabfaa619b503c'; exit 1; }
+            elif [[ "$RELEASE_TAG" == "v2.6.2" ]]; then
+              [[ "$SOURCE_COMMIT" == "1b254be5df1c83aaf2a4e744a8c554edd43e2205" ]] || { echo 'Build-only signing is pinned to v2.6.2 source 1b254be5df1c83aaf2a4e744a8c554edd43e2205'; exit 1; }
+            elif [[ "$RELEASE_TAG" == "v2.6.3" ]]; then
+              [[ "$SOURCE_COMMIT" == "c10303a542173e5b9b266bde8136fe973b396960" || "$SOURCE_COMMIT" == "e3efeb23e1d16cab9813f7f2fe070416418ed4ed" ]] || { echo 'Build-only signing is pinned to the diagnostic v2.6.3 source or this TCP-Spoofing TTL test commit'; exit 1; }
+            elif [[ "$RELEASE_TAG" == "v2.6.4" ]]; then
+              [[ "$SOURCE_COMMIT" == "d5b020cee1d2b9b03df3138d310c48e9d952a3ab" ]] || { echo 'Build-only signing is pinned to the exact v2.6.4 test source commit'; exit 1; }
+            elif [[ "$RELEASE_TAG" == "v2.6.5" ]]; then
+              [[ "$SOURCE_COMMIT" == "d1a45317e6293365fbe04c98226148d8d0db49c1" ]] || { echo 'Build-only signing is pinned to the exact v2.6.5 source commit'; exit 1; }
+            else
+              echo 'Build-only signing is limited to v2.5.3, v2.6.0 and exact v2.5.4/v2.6.1/v2.6.2/v2.6.3/v2.6.4/v2.6.5 test builds, or the exact v2.6.7 test source'
+              exit 1
+            fi
           fi
         fi
 
@@ -346,7 +350,7 @@ jobs:
         java-version: '21'
 
     - name: Check Android signing secret presence only
-      if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' && (inputs.sign_with_release_key == true || inputs.publish_release == true) }}
+      if: ${{ github.event_name == 'workflow_dispatch' && ((github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' && (inputs.sign_with_release_key == true || inputs.publish_release == true)) || (github.ref == 'refs/heads/task/axng-v2.6.7-latest' && inputs.publish_release == false && inputs.sign_with_release_key == true && inputs.release_tag == 'v2.6.7' && inputs.source_commit == '405d51f01eb1d4af39651ba329bed5ddf3d2172c')) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -404,7 +408,7 @@ jobs:
         fi
 
     - name: Sign build-only APKs with the original release key
-      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228' }}
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_with_release_key == true && inputs.publish_release == false && ((github.ref == 'refs/heads/task/axng-v2.5.0-clean-20261228') || (github.ref == 'refs/heads/task/axng-v2.6.7-latest' && inputs.release_tag == 'v2.6.7' && inputs.source_commit == '405d51f01eb1d4af39651ba329bed5ddf3d2172c')) }}
       env:
         APP_KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
         APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
@@ -548,6 +552,26 @@ jobs:
             exit 1
           }
           echo "Verified v2.6.5 versionCode 4000853 in $(basename "$APK")"
+        done
+
+    - name: Verify v2.6.7 build-only APK names and version
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == false && inputs.sign_with_release_key == true && inputs.release_tag == 'v2.6.7' && inputs.source_commit == '405d51f01eb1d4af39651ba329bed5ddf3d2172c' && github.ref == 'refs/heads/task/axng-v2.6.7-latest' }}
+      run: |
+        set -euo pipefail
+        APK_DIR="$GITHUB_WORKSPACE/V2rayNG/app/build/outputs/apk"
+        AAPT="$ANDROID_HOME/build-tools/37.0.0/aapt"
+        mapfile -t APKS < <(find "$APK_DIR" -type f -path '*/release/*.apk' -name 'AXNG_2.6.7_*.apk' | sort)
+        [[ "${#APKS[@]}" -eq 5 ]] || { echo "Expected five v2.6.7 APKs, found ${#APKS[@]}"; exit 1; }
+        EXPECTED=$'AXNG_2.6.7_arm64-v8a.apk\nAXNG_2.6.7_armeabi-v7a.apk\nAXNG_2.6.7_universal.apk\nAXNG_2.6.7_x86.apk\nAXNG_2.6.7_x86_64.apk'
+        ACTUAL="$(printf '%s\n' "${APKS[@]##*/}" | sort)"
+        [[ "$ACTUAL" == "$EXPECTED" ]] || { printf 'Unexpected v2.6.7 APK set:\n%s\n' "$ACTUAL"; exit 1; }
+        for APK in "${APKS[@]}"; do
+          BADGING="$("$AAPT" dump badging "$APK" | head -n 1)"
+          [[ "$BADGING" == *"package: name='com.axng.app' versionCode='4000855' versionName='2.6.7'"* ]] || {
+            echo "Unexpected package version in $(basename "$APK"): $BADGING"
+            exit 1
+          }
+          echo "Verified v2.6.7 versionCode 4000855 in $(basename "$APK")"
         done
 
     - name: Verify original release certificate for public release APKs
